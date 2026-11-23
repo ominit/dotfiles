@@ -22,7 +22,7 @@ in {
       });
       settings = {
         server = {
-          host = "127.0.0.1";
+          host = "0.0.0.0";
           port = 10014;
           trusted-proxies = ["127.0.0.1" "::1"];
           shutdown-timeout = 60;

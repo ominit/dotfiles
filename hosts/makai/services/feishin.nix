@@ -1,10 +1,10 @@
-{...}: {
+{config, ...}: {
   config = {
     virtualisation.oci-containers.containers.feishin = {
       image = "ghcr.io/jeffvli/feishin:latest";
       pull = "newer";
       ports = [
-        "127.0.0.1:10002:9180"
+        "127.0.0.1:20001:9180"
       ];
       environment = {
         SERVER_NAME = "LMS";
@@ -14,6 +14,17 @@
         TZ = "America/Los_Angeles";
       };
       autoStart = true;
+    };
+
+    systemd.sockets.feishin-proxy = {
+      wantedBy = ["sockets.target"];
+      listenStreams = ["10002"];
+    };
+
+    systemd.services.feishin-proxy = {
+      requires = ["podman-feishin.service"];
+      after = ["podman-feishin.service"];
+      serviceConfig.ExecStart = "${config.systemd.package}/lib/systemd/systemd-socket-proxyd 127.0.0.1:20001";
     };
 
     modules.pangolin.resources.right-porcellio-scaber = {

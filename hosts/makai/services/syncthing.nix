@@ -3,6 +3,7 @@
     services.syncthing = {
       enable = true;
       dataDir = "/data/services/syncthing";
+      guiAddress = "0.0.0.0:8384";
       settings = {
         devices = {
           "win11" = {id = "PDG7QZA-YPB5TEZ-GT7L3YF-MJPS6XI-YDGWK6T-7EILW4O-PHOMCOS-J5T4NAB";};
