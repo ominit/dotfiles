@@ -51,7 +51,12 @@ in {
       '';
     };
 
+    systemd.tmpfiles.rules = ["d ${config.services.t3code.dataDir} 0700 ${user.name} ${user.group} -"];
+
+    systemd.services.t3code.unitConfig.RequiresMountsFor = [user.home];
+
     systemd.services.t3code.path = lib.mkAfter [
+      "/run/wrappers"
       "${user.home}/.nix-profile"
       "/nix/profile"
       "${user.home}/.local/state/nix/profile"
