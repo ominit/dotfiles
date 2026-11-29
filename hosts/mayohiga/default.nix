@@ -2,8 +2,6 @@
   inputs,
   config,
   pkgs,
-  system,
-  multiverse,
   ...
 }: {
   imports =
@@ -15,39 +13,14 @@
     ++ (inputs.self.lib.filesIn ./services);
 
   config = {
-    modules.agents.harnesses = [
-      {
-        name = "kraai";
-        agentFiles = [../../modules/agents/AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-      }
-      {
-        name = "codex";
-        package = inputs.llm-agents.packages.${system}.codex;
-        mcpServers = ["notion"];
-        skills = ["frontend-design"];
-        agentFiles = [../../modules/agents/AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-      }
-      {
-        name = "claude-code";
-        package = inputs.llm-agents.packages.${system}.claude-code;
-        mcpServers = ["notion"];
-        skills = ["frontend-design"];
-        settings.attribution = {
-          commit = "";
-          pr = "";
-        };
-        agentFiles = [../../modules/agents/AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-      }
-      {
-        name = "opencode";
-        package = multiverse.latest.opencode;
-        mcpServers = ["notion"];
-        skills = ["frontend-design"];
-        agentFiles = [../../modules/agents/AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-      }
-    ];
-
     modules.programs = {
+      agents = {
+        kraai.enable = true;
+        codex.enable = true;
+        claude-code.enable = true;
+        opencode.enable = true;
+      };
+
       helix = {
         enable = true;
         package = pkgs.helix_git;

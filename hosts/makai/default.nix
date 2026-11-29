@@ -1,9 +1,7 @@
 {
   pkgs,
   inputs,
-  system,
   config,
-  multiverse,
   ...
 }: {
   imports =
@@ -16,39 +14,29 @@
 
   config = {
     modules = {
-      agents.harnesses = [
-        {
-          name = "kraai";
-          agentFiles = [../../modules/agents/AGENTS.md ./AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-        }
-        {
-          name = "codex";
-          package = inputs.llm-agents.packages.${system}.codex;
-          mcpServers = ["notion" "cua-driver" "chrome-devtools"];
-          skills = ["frontend-design"];
-          agentFiles = [../../modules/agents/AGENTS.md ./AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-        }
-        {
-          name = "claude-code";
-          package = inputs.llm-agents.packages.${system}.claude-code;
-          mcpServers = ["notion" "cua-driver" "chrome-devtools"];
-          skills = ["frontend-design"];
-          settings.attribution = {
-            commit = "";
-            pr = "";
-          };
-          agentFiles = [../../modules/agents/AGENTS.md ./AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-        }
-        {
-          name = "opencode";
-          package = multiverse.latest.opencode;
-          mcpServers = ["notion" "cua-driver" "chrome-devtools"];
-          skills = ["frontend-design"];
-          agentFiles = [../../modules/agents/AGENTS.md ./AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-        }
-      ];
-
       programs = {
+        agents = {
+          kraai = {
+            enable = true;
+            agentFiles = [./AGENTS.md];
+          };
+          codex = {
+            enable = true;
+            mcpServers = ["cua-driver" "chrome-devtools"];
+            agentFiles = [./AGENTS.md];
+          };
+          claude-code = {
+            enable = true;
+            mcpServers = ["cua-driver" "chrome-devtools"];
+            agentFiles = [./AGENTS.md];
+          };
+          opencode = {
+            enable = true;
+            mcpServers = ["cua-driver" "chrome-devtools"];
+            agentFiles = [./AGENTS.md];
+          };
+        };
+
         helix = {
           enable = true;
           package = pkgs.helix_git;

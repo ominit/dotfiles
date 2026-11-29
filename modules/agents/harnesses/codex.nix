@@ -1,8 +1,9 @@
 {
+  inputs,
   lib,
   pkgs,
 }: {
-  package = pkgs.codex;
+  package = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.codex;
   settingsType = (pkgs.formats.toml {}).type;
 
   configure = cfg: let

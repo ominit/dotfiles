@@ -2,110 +2,92 @@
   config,
   inputs,
   lib,
+  multiverse,
   pkgs,
   ...
 }: let
-  inherit (lib) mkOption nameValuePair types;
+  inherit (lib) mkEnableOption mkOption nameValuePair types;
 
-  cfg = config.modules.agents;
-  harnessRoot = ./harnesses;
+  cfg = config.modules.programs.agents;
   nixFiles = root:
     lib.mapAttrs' (name: _: nameValuePair (lib.removeSuffix ".nix" name) (root + "/${name}")) (
       lib.filterAttrs (name: type: type == "regular" && lib.hasSuffix ".nix" name) (builtins.readDir root)
     );
-  harnesses = lib.mapAttrs (_: path: lib.callPackageWith {inherit inputs lib pkgs;} path {}) (nixFiles harnessRoot);
+  harnesses = lib.mapAttrs (_: path: lib.callPackageWith {inherit config inputs lib multiverse pkgs;} path {}) (nixFiles ./harnesses);
   mcpServers = lib.mapAttrs (_: path: import path {inherit inputs lib pkgs;}) (nixFiles ./mcp);
   skills = lib.mapAttrs (name: _: ./skills + "/${name}") (
     lib.filterAttrs (_: type: type == "directory") (builtins.readDir ./skills)
   );
-  enabledHarnesses = map (harness:
-    harnesses.${harness.name}.configure (harness
+  enabledHarnesses = lib.mapAttrsToList (name: agent:
+    harnesses.${name}.configure (agent
       // {
-        mcpServers = lib.getAttrs harness.mcpServers mcpServers;
-        skills = lib.getAttrs harness.skills skills;
-      }))
-  cfg.harnesses;
+        inherit name;
+        mcpServers = lib.getAttrs agent.mcpServers mcpServers;
+        skills = lib.getAttrs agent.skills skills;
+      })) (lib.filterAttrs (_: agent: agent.enable) cfg);
 in {
-  options.modules.agents.skills = mkOption {
-    type = types.listOf (types.enum (builtins.attrNames skills));
-    default = [];
-    apply = lib.unique;
-    description = "Skills to install in the shared agent skills directory.";
-  };
+  options.modules.programs.agents =
+    lib.mapAttrs (name: harness: {
+      enable = mkEnableOption name;
 
-  options.modules.agents.harnesses = mkOption {
-    type = types.listOf (types.submodule ({config, ...}: {
-      options = {
-        name = mkOption {
-          type = types.enum (builtins.attrNames harnesses);
-          description = "Agent harness to install and configure.";
-        };
-
-        package = mkOption {
-          type = types.package;
-          default = harnesses.${config.name}.package;
-          description = "Package to install for this harness.";
-        };
-
-        skills = mkOption {
-          type = types.listOf (types.enum (builtins.attrNames skills));
-          default = [];
-          apply = lib.unique;
-          description = "Skills to install for this harness.";
-        };
-
-        agentFiles = mkOption {
-          type = types.listOf types.path;
-          default = [];
-          description = "Instruction files to concatenate in order for this harness.";
-        };
-
-        mcpServers = mkOption {
-          type = types.listOf (types.enum (builtins.attrNames mcpServers));
-          default = [];
-          apply = lib.unique;
-          description = "MCP servers to configure for this harness. Authenticate separately on each host.";
-        };
-
-        settings = mkOption {
-          type = harnesses.${config.name}.settingsType;
-          default = {};
-          description = "Native harness settings, overriding the generated defaults.";
-        };
+      package = mkOption {
+        type = types.package;
+        default = harness.package;
+        description = "Package to install for ${name}.";
       };
-    }));
-    default = [];
-    description = "Harnesses to install, each with its own configuration.";
-  };
 
-  config = lib.mkIf (cfg.harnesses != [] || cfg.skills != []) {
-    assertions = [
+      skills = mkOption {
+        type = types.listOf (types.enum (builtins.attrNames skills));
+        default = [];
+        apply = lib.unique;
+        description = "Skills to install for ${name}.";
+      };
+
+      agentFiles = mkOption {
+        type = types.listOf types.path;
+        default = [];
+        description = "Instruction files to concatenate in order for ${name}.";
+      };
+
+      mcpServers = mkOption {
+        type = types.listOf (types.enum (builtins.attrNames mcpServers));
+        default = [];
+        apply = lib.unique;
+        description = "MCP servers to configure for ${name}. Authenticate separately on each host.";
+      };
+
+      settings = mkOption {
+        type = harness.settingsType;
+        default = {};
+        description = "Native ${name} settings, overriding the generated defaults.";
+      };
+    })
+    harnesses;
+
+  config = lib.mkMerge (
+    [
       {
-        assertion = let
-          names = map (harness: harness.name) cfg.harnesses;
-        in
-          builtins.length names == builtins.length (lib.unique names);
-        message = "modules.agents.harnesses must contain each harness at most once.";
+        modules.programs.agents = lib.mapAttrs (name: harness:
+          lib.mkMerge [
+            {
+              agentFiles = lib.mkMerge [
+                (lib.mkBefore [./AGENTS.md])
+                (lib.mkAfter [./skills/unslop/SKILL.md])
+              ];
+              mcpServers = ["notion"];
+              skills = ["frontend-design"];
+            }
+            (lib.mkIf cfg.${name}.enable (harness.defaults or {}))
+          ])
+        harnesses;
       }
-    ];
-
-    users.users.ominit.packages = map (harness: harness.package) enabledHarnesses;
-    hjem.users.ominit.files = lib.mkMerge (
-      [
-        (lib.genAttrs' cfg.skills (name:
-          nameValuePair ".agents/skills/${name}" {
-            source = skills.${name};
-            clobber = true;
-          }))
-      ]
-      ++ map (harness: harness.files) enabledHarnesses
-    );
-    environment.etc = lib.mkMerge (map (harness: harness.etc or {}) enabledHarnesses);
-    systemd.user.tmpfiles.users.ominit.rules =
-      lib.optionals (cfg.skills != []) [
-        "d %h/.agents 0700 - - -"
-        "d %h/.agents/skills 0700 - - -"
-      ]
-      ++ lib.concatMap (harness: harness.tmpfiles) enabledHarnesses;
-  };
+      (lib.mkIf (enabledHarnesses != []) {
+        users.users.ominit.packages = map (harness: harness.package) enabledHarnesses;
+        hjem.users.ominit.files = lib.mkMerge (map (harness: harness.files) enabledHarnesses);
+        environment.etc = lib.mkMerge (map (harness: harness.etc or {}) enabledHarnesses);
+        systemd.user.tmpfiles.users.ominit.rules = lib.concatMap (harness: harness.tmpfiles) enabledHarnesses;
+      })
+    ]
+    ++ lib.mapAttrsToList (name: harness: lib.mkIf cfg.${name}.enable (harness.nixos or {})) harnesses
+  );
 }

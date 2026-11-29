@@ -1,9 +1,30 @@
 {
+  config,
+  inputs,
   lib,
   pkgs,
 }: {
-  package = pkgs.claude-code;
+  package = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
   settingsType = (pkgs.formats.json {}).type;
+
+  defaults.settings = {
+    attribution = {
+      commit = "";
+      pr = "";
+    };
+    apiKeyHelper = "${pkgs.coreutils}/bin/cat ${config.sops.secrets."cliproxyKey".path}";
+    autoMemoryEnabled = false;
+    env = {
+      ANTHROPIC_BASE_URL = "http://makai:10014";
+      CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY = "1";
+      API_TIMEOUT_MS = "600000";
+    };
+  };
+
+  nixos.sops.secrets."cliproxyKey" = {
+    owner = "ominit";
+    mode = "0400";
+  };
 
   configure = cfg: let
     json = pkgs.formats.json {};

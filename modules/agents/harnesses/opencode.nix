@@ -1,8 +1,9 @@
 {
   lib,
+  multiverse,
   pkgs,
 }: {
-  package = pkgs.opencode;
+  package = multiverse.latest.opencode;
   settingsType = (pkgs.formats.json {}).type;
 
   configure = cfg: let

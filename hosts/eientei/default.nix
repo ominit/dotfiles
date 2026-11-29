@@ -15,20 +15,11 @@
   ];
 
   config = {
-    modules.agents.harnesses = [
-      {
-        name = "kraai";
-        agentFiles = [../../modules/agents/AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-      }
-      {
-        name = "codex";
-        package = inputs.llm-agents.packages.${system}.codex;
-        skills = ["frontend-design"];
-        agentFiles = [../../modules/agents/AGENTS.md ../../modules/agents/skills/unslop/SKILL.md];
-      }
-    ];
-
     modules.programs = {
+      agents = {
+        kraai.enable = true;
+      };
+
       helix = {
         enable = true;
         package = pkgs.helix_git;
