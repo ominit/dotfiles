@@ -18,6 +18,7 @@ in {
             ../../../patches/cliproxyapi-claude-ratelimit-headers.patch
             ../../../patches/cliproxyapi-ratelimit-reset-grace.patch
             ../../../patches/cliproxyapi-fill-first-weekly-reset.patch
+            ../../../patches/cliproxyapi-session-prompt-cache-wait.patch
           ];
       });
       settings = {
@@ -37,7 +38,7 @@ in {
           strategy = "fill-first";
           session-affinity = true;
           session-affinity-subagents = true;
-          session-affinity-ttl = "24h";
+          session-affinity-ttl = "1h";
           session-affinity-rebind-on = "quota";
           retry.request-retry = 0;
           cooldown = {

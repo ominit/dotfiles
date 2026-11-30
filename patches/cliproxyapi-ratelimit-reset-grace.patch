@@ -1,19 +1,64 @@
 diff --git a/sdk/api/handlers/claude/code_handlers.go b/sdk/api/handlers/claude/code_handlers.go
-index 00670a7..2ec76b1 100644
+index c27f042..046a895 100644
 --- a/sdk/api/handlers/claude/code_handlers.go
 +++ b/sdk/api/handlers/claude/code_handlers.go
-@@ -671,6 +671,9 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
+@@ -690,6 +690,12 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
  			}
  		}
  	}
 +	if handlers.ShouldExtendRateLimitReset(status, msg) {
 +		handlers.ExtendRateLimitResetHeaders(c.Writer.Header())
++		if seconds, errParse := strconv.ParseInt(retryAfter, 10, 64); errParse == nil && seconds > 0 {
++			retryAfter = c.Writer.Header().Get("Retry-After")
++		}
 +	}
  
  	body, err := json.Marshal(h.toClaudeErrorWithRetryAfter(msg, retryAfter))
  	if err != nil {
+diff --git a/sdk/api/handlers/claude/code_handlers_cooldown_test.go b/sdk/api/handlers/claude/code_handlers_cooldown_test.go
+index d0fb14a..db619a5 100644
+--- a/sdk/api/handlers/claude/code_handlers_cooldown_test.go
++++ b/sdk/api/handlers/claude/code_handlers_cooldown_test.go
+@@ -28,9 +28,9 @@ func TestClaudeCooldownMessageMatchesRetryAfter(t *testing.T) {
+ 		header     string
+ 		resetAfter string
+ 	}{
+-		{name: "reported delay", duration: 8250 * time.Second, header: "8250", resetAfter: "2h17m30s"},
+-		{name: "round up fractional second", duration: 60*time.Second + 100*time.Millisecond, header: "61", resetAfter: "1m1s"},
+-		{name: "largest duration", duration: time.Duration(1<<63 - 1), header: "9223372037", resetAfter: "9223372037s"},
++		{name: "reported delay", duration: 8250 * time.Second, header: "8310", resetAfter: "2h18m30s"},
++		{name: "round up fractional second", duration: 60*time.Second + 100*time.Millisecond, header: "121", resetAfter: "2m1s"},
++		{name: "largest duration", duration: time.Duration(1<<63 - 1), header: "9223372097", resetAfter: "9223372097s"},
+ 	} {
+ 		t.Run(tt.name, func(t *testing.T) {
+ 			recorder := httptest.NewRecorder()
+@@ -101,8 +101,8 @@ func TestClaudeCooldownLeavesOrdinary429MessageUnchanged(t *testing.T) {
+ 		Error:      errors.New(`{"error":{"type":"rate_limit_error","message":"upstream quota exceeded"}}`),
+ 		Addon:      http.Header{"Retry-After": {"300"}},
+ 	})
+-	if got := recorder.Header().Get("Retry-After"); got != "300" {
+-		t.Fatalf("Retry-After = %q, want passed-through 300", got)
++	if got := recorder.Header().Get("Retry-After"); got != "360" {
++		t.Fatalf("Retry-After = %q, want passed-through 360", got)
+ 	}
+ 	if got := ojson.GetBytesNoCopy(recorder.Body.Bytes(), "error.message").String(); got != "upstream quota exceeded" {
+ 		t.Fatalf("error.message = %q, want original upstream message", got)
+@@ -120,10 +120,10 @@ func TestClaudeCooldownTrustedRetryAfterWinsOverPassthrough(t *testing.T) {
+ 		Error:      coreauth.NewModelCooldownError("claude-model", "claude", 60*time.Second+100*time.Millisecond),
+ 		Addon:      http.Header{"Retry-After": {"300"}},
+ 	})
+-	if got := recorder.Header().Get("Retry-After"); got != "61" {
+-		t.Fatalf("Retry-After = %q, want trusted 61", got)
++	if got := recorder.Header().Get("Retry-After"); got != "121" {
++		t.Fatalf("Retry-After = %q, want trusted 121", got)
+ 	}
+-	if got := ojson.GetBytesNoCopy(recorder.Body.Bytes(), "error.message").String(); !strings.Contains(got, "reset after 1m1s") {
++	if got := ojson.GetBytesNoCopy(recorder.Body.Bytes(), "error.message").String(); !strings.Contains(got, "reset after 2m1s") {
+ 		t.Fatalf("error.message = %q, want trusted retry delay", got)
+ 	}
+ }
 diff --git a/sdk/api/handlers/claude/code_handlers_error_test.go b/sdk/api/handlers/claude/code_handlers_error_test.go
-index 3ff08c3..25ae02b 100644
+index baa1c73..130eda5 100644
 --- a/sdk/api/handlers/claude/code_handlers_error_test.go
 +++ b/sdk/api/handlers/claude/code_handlers_error_test.go
 @@ -282,8 +282,8 @@ func TestWriteClaudeErrorResponse_IncludesRetryAfterForModelCooldownDefaultSetti
@@ -27,8 +72,23 @@ index 3ff08c3..25ae02b 100644
  	}
  }
  
+diff --git a/sdk/api/handlers/claude/code_handlers_pool_cooldown_test.go b/sdk/api/handlers/claude/code_handlers_pool_cooldown_test.go
+index 6ee677b..0bf8ca6 100644
+--- a/sdk/api/handlers/claude/code_handlers_pool_cooldown_test.go
++++ b/sdk/api/handlers/claude/code_handlers_pool_cooldown_test.go
+@@ -155,8 +155,8 @@ func TestClaudeLastCredential429AppendsPoolResetTime(t *testing.T) {
+ 			if errParse != nil || seconds <= 0 {
+ 				t.Fatalf("Retry-After = %q, want positive integer seconds", rec.Header().Get("Retry-After"))
+ 			}
+-			if seconds > int64((shortHint + 10*time.Second).Seconds()) {
+-				t.Fatalf("Retry-After = %d, want pool deadline near %d rather than last attempt 10800", seconds, int64(shortHint.Seconds()))
++			if seconds > int64((shortHint + time.Minute + 10*time.Second).Seconds()) {
++				t.Fatalf("Retry-After = %d, want pool deadline plus grace near %d rather than last attempt 10860", seconds, int64((shortHint + time.Minute).Seconds()))
+ 			}
+ 			if gotTrace := rec.Header().Get("X-Upstream-Trace"); gotTrace != "trace-b" {
+ 				t.Fatalf("X-Upstream-Trace = %q, want trace-b preserved under passthrough-headers", gotTrace)
 diff --git a/sdk/api/handlers/handlers_error_response_test.go b/sdk/api/handlers/handlers_error_response_test.go
-index c75481c..44ad8f4 100644
+index a34ace1..fb19576 100644
 --- a/sdk/api/handlers/handlers_error_response_test.go
 +++ b/sdk/api/handlers/handlers_error_response_test.go
 @@ -233,8 +233,8 @@ func TestWriteErrorResponse_AddonHeadersEnabled(t *testing.T) {
@@ -43,10 +103,10 @@ index c75481c..44ad8f4 100644
  	if got := recorder.Header().Values("X-Request-Id"); !reflect.DeepEqual(got, []string{"new-1", "new-2"}) {
  		t.Fatalf("X-Request-Id = %#v, want %#v", got, []string{"new-1", "new-2"})
 diff --git a/sdk/api/handlers/handlers_errors.go b/sdk/api/handlers/handlers_errors.go
-index 7893da0..e60176a 100644
+index 1f3fbcf..c452d39 100644
 --- a/sdk/api/handlers/handlers_errors.go
 +++ b/sdk/api/handlers/handlers_errors.go
-@@ -139,6 +139,9 @@ func (h *BaseAPIHandler) WriteErrorResponse(c *gin.Context, msg *interfaces.Erro
+@@ -144,6 +144,9 @@ func (h *BaseAPIHandler) WriteErrorResponse(c *gin.Context, msg *interfaces.Erro
  			}
  		}
  	}
@@ -56,7 +116,7 @@ index 7893da0..e60176a 100644
  
  	errText := http.StatusText(status)
  	if msg != nil && msg.Error != nil {
-@@ -173,6 +176,9 @@ func (h *BaseAPIHandler) WriteErrorResponse(c *gin.Context, msg *interfaces.Erro
+@@ -178,6 +181,9 @@ func (h *BaseAPIHandler) WriteErrorResponse(c *gin.Context, msg *interfaces.Erro
  		c.Writer.Header().Set("Content-Type", "application/json")
  	}
  	c.Status(status)
@@ -66,9 +126,49 @@ index 7893da0..e60176a 100644
  	_, _ = c.Writer.Write(body)
  }
  
+diff --git a/sdk/api/handlers/handlers_issue7740_test.go b/sdk/api/handlers/handlers_issue7740_test.go
+index 763ed1a..2ca447e 100644
+--- a/sdk/api/handlers/handlers_issue7740_test.go
++++ b/sdk/api/handlers/handlers_issue7740_test.go
+@@ -128,8 +128,8 @@ func TestIssue7740_ExecuteStreamWithAuthManager_PreservesBootstrapHeadersWithout
+ 		if recorder.Code != http.StatusTooManyRequests {
+ 			t.Fatalf("HTTP status = %d, want 429", recorder.Code)
+ 		}
+-		if got := recorder.Header().Get("Retry-After"); got != "9" {
+-			t.Fatalf("Retry-After = %q, want %q", got, "9")
++		if got := recorder.Header().Get("Retry-After"); got != "69" {
++			t.Fatalf("Retry-After = %q, want %q", got, "69")
+ 		}
+ 		if got := recorder.Header().Get("X-Upstream-Trace"); got != "trace-stop-7740" {
+ 			t.Fatalf("X-Upstream-Trace = %q, want %q", got, "trace-stop-7740")
+diff --git a/sdk/api/handlers/issue7017_retry_after_test.go b/sdk/api/handlers/issue7017_retry_after_test.go
+index 54d8939..9dfcf0f 100644
+--- a/sdk/api/handlers/issue7017_retry_after_test.go
++++ b/sdk/api/handlers/issue7017_retry_after_test.go
+@@ -38,8 +38,8 @@ func TestIssue7017TrustedRetryAfterWinsOverPassthroughAddon(t *testing.T) {
+ 		Addon:      http.Header{"Retry-After": {"30"}, "X-Request-Id": {"req-1"}},
+ 	})
+ 
+-	if got := recorder.Header().Get("Retry-After"); got != "256" {
+-		t.Fatalf("trusted Retry-After must win over passthrough, got %q want 256", got)
++	if got := recorder.Header().Get("Retry-After"); got != "316" {
++		t.Fatalf("trusted Retry-After must win over passthrough, got %q want 316", got)
+ 	}
+ 	if got := recorder.Header().Get("X-Request-Id"); got != "req-1" {
+ 		t.Fatalf("other passthrough headers must still apply, got %q", got)
+@@ -54,7 +54,7 @@ func TestIssue7017TrustedRetryAfterWinsOverPassthroughAddon(t *testing.T) {
+ 		Error:      errors.New("rate limit"),
+ 		Addon:      http.Header{"Retry-After": {"30"}},
+ 	})
+-	if got := recorderPlain.Header().Get("Retry-After"); got != "30" {
+-		t.Fatalf("passthrough Retry-After without trusted deadline = %q, want 30", got)
++	if got := recorderPlain.Header().Get("Retry-After"); got != "90" {
++		t.Fatalf("passthrough Retry-After without trusted deadline = %q, want 90", got)
+ 	}
+ }
 diff --git a/sdk/api/handlers/ratelimit_reset_grace.go b/sdk/api/handlers/ratelimit_reset_grace.go
 new file mode 100644
-index 0000000..ecd3081
+index 0000000..4003abc
 --- /dev/null
 +++ b/sdk/api/handlers/ratelimit_reset_grace.go
 @@ -0,0 +1,105 @@

@@ -1,6 +1,8 @@
+diff --git a/internal/runtime/executor/claude_executor_request.go b/internal/runtime/executor/claude_executor_request.go
+index 205e969..4885dc2 100644
 --- a/internal/runtime/executor/claude_executor_request.go
 +++ b/internal/runtime/executor/claude_executor_request.go
-@@ -862,6 +862,26 @@
+@@ -872,6 +872,26 @@ func (claudeEntitlementError) IsCredentialScoped() bool {
  type claudeRateLimitError struct {
  	statusErr
  	credentialScoped bool
@@ -27,7 +29,7 @@
  }
  
  func (e claudeRateLimitError) IsCredentialScoped() bool {
-@@ -894,13 +914,13 @@
+@@ -904,13 +924,13 @@ func classifyClaudeUpstreamErrorWithCooling(statusCode int, headers http.Header,
  	err := statusErr{code: statusCode, msg: string(body), retryAfter: retryAfter}
  	if statusCode == http.StatusTooManyRequests {
  		if !modelLevelCooling && helps.ClaudeHeadersIndicateUnifiedRateLimitRejection(headers) {
@@ -43,16 +45,22 @@
  	}
  	return err
  }
+diff --git a/sdk/api/handlers/claude/code_handlers.go b/sdk/api/handlers/claude/code_handlers.go
+index 82cb70d..c27f042 100644
 --- a/sdk/api/handlers/claude/code_handlers.go
 +++ b/sdk/api/handlers/claude/code_handlers.go
-@@ -643,6 +643,18 @@
+@@ -655,6 +655,25 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
  			c.Writer.Header().Add("Retry-After", value)
  		}
  	}
 +	if msg != nil && msg.Addon != nil && status == http.StatusTooManyRequests {
++		trustedDeadline := coreauth.HasTrustedRetryDeadline(msg.Error)
 +		for key, values := range msg.Addon {
 +			canonical := http.CanonicalHeaderKey(key)
 +			if len(values) == 0 || (canonical != "Retry-After" && !strings.HasPrefix(strings.ToLower(canonical), "anthropic-ratelimit-unified-")) {
++				continue
++			}
++			if trustedDeadline && canonical == "Retry-After" {
 +				continue
 +			}
 +			c.Writer.Header().Del(canonical)
@@ -60,7 +68,122 @@
 +				c.Writer.Header().Add(canonical, value)
 +			}
 +		}
++		if trustedDeadline {
++			clampClaudeUnifiedResets(c.Writer.Header(), retryAfter, time.Now())
++		}
 +	}
  	if msg != nil && msg.Addon != nil && handlers.PassthroughHeadersEnabled(h.CurrentConfig()) {
  		for key, values := range msg.Addon {
  			if len(values) == 0 || handlers.IsCPAReservedResponseHeader(key) {
+diff --git a/sdk/api/handlers/claude/code_handlers_cooldown_test.go b/sdk/api/handlers/claude/code_handlers_cooldown_test.go
+index c293533..d0fb14a 100644
+--- a/sdk/api/handlers/claude/code_handlers_cooldown_test.go
++++ b/sdk/api/handlers/claude/code_handlers_cooldown_test.go
+@@ -292,13 +292,6 @@ func TestClaudeCooldownMessagesRoute_PassthroughUnifiedRateLimitHeaders(t *testi
+ 					t.Fatalf("Retry-After = %q, want positive seconds", recorder.Header().Get("Retry-After"))
+ 				}
+ 
+-				if !passthrough {
+-					if got := recorder.Header().Get("Anthropic-Ratelimit-Unified-Status"); got != "" {
+-						t.Fatalf("passthrough=false leaked Anthropic-Ratelimit-Unified-Status = %q", got)
+-					}
+-					return
+-				}
+-
+ 				if got := recorder.Header().Get("Anthropic-Ratelimit-Unified-Status"); got != "rejected" {
+ 					t.Fatalf("Anthropic-Ratelimit-Unified-Status = %q, want rejected", got)
+ 				}
+diff --git a/sdk/api/handlers/claude/ratelimit_pool_reset.go b/sdk/api/handlers/claude/ratelimit_pool_reset.go
+new file mode 100644
+index 0000000..ab1b854
+--- /dev/null
++++ b/sdk/api/handlers/claude/ratelimit_pool_reset.go
+@@ -0,0 +1,36 @@
++package claude
++
++import (
++	"net/http"
++	"strconv"
++	"strings"
++	"time"
++)
++
++// clampClaudeUnifiedResets lowers the reset times copied from the last
++// rejected credential to the pool deadline in retryAfter, so a client is told
++// when any credential recovers rather than when the last one tried does.
++func clampClaudeUnifiedResets(headers http.Header, retryAfter string, now time.Time) {
++	seconds, errParse := strconv.ParseInt(strings.TrimSpace(retryAfter), 10, 64)
++	if errParse != nil || seconds <= 0 {
++		return
++	}
++	deadline := now.Unix() + seconds
++	for key, values := range headers {
++		rest, ok := strings.CutPrefix(strings.ToLower(key), "anthropic-ratelimit-unified-")
++		if !ok {
++			continue
++		}
++		if rest != "reset" {
++			window, okWindow := strings.CutSuffix(rest, "-reset")
++			if !okWindow || !strings.EqualFold(strings.TrimSpace(headers.Get("Anthropic-Ratelimit-Unified-"+window+"-Status")), "rejected") {
++				continue
++			}
++		}
++		for i, value := range values {
++			if unix, errUnix := strconv.ParseInt(strings.TrimSpace(value), 10, 64); errUnix == nil && unix > deadline {
++				values[i] = strconv.FormatInt(deadline, 10)
++			}
++		}
++	}
++}
+diff --git a/sdk/api/handlers/claude/ratelimit_pool_reset_test.go b/sdk/api/handlers/claude/ratelimit_pool_reset_test.go
+new file mode 100644
+index 0000000..dbd6a4f
+--- /dev/null
++++ b/sdk/api/handlers/claude/ratelimit_pool_reset_test.go
+@@ -0,0 +1,46 @@
++package claude
++
++import (
++	"net/http"
++	"strconv"
++	"testing"
++	"time"
++)
++
++func TestClampClaudeUnifiedResetsLowersRejectedWindowsToPoolDeadline(t *testing.T) {
++	now := time.Unix(1_800_000_000, 0)
++	lastReset := strconv.FormatInt(now.Add(3*time.Hour).Unix(), 10)
++	weeklyReset := strconv.FormatInt(now.Add(4*24*time.Hour).Unix(), 10)
++	headers := http.Header{}
++	headers.Set("Anthropic-Ratelimit-Unified-Reset", lastReset)
++	headers.Set("Anthropic-Ratelimit-Unified-5h-Status", "rejected")
++	headers.Set("Anthropic-Ratelimit-Unified-5h-Reset", lastReset)
++	headers.Set("Anthropic-Ratelimit-Unified-7d-Status", "allowed")
++	headers.Set("Anthropic-Ratelimit-Unified-7d-Reset", weeklyReset)
++
++	clampClaudeUnifiedResets(headers, "3600", now)
++
++	want := strconv.FormatInt(now.Add(time.Hour).Unix(), 10)
++	if got := headers.Get("Anthropic-Ratelimit-Unified-Reset"); got != want {
++		t.Fatalf("Unified-Reset = %s, want %s", got, want)
++	}
++	if got := headers.Get("Anthropic-Ratelimit-Unified-5h-Reset"); got != want {
++		t.Fatalf("Unified-5h-Reset = %s, want %s", got, want)
++	}
++	if got := headers.Get("Anthropic-Ratelimit-Unified-7d-Reset"); got != weeklyReset {
++		t.Fatalf("Unified-7d-Reset = %s, want unchanged %s", got, weeklyReset)
++	}
++}
++
++func TestClampClaudeUnifiedResetsKeepsEarlierReset(t *testing.T) {
++	now := time.Unix(1_800_000_000, 0)
++	earlier := strconv.FormatInt(now.Add(10*time.Minute).Unix(), 10)
++	headers := http.Header{}
++	headers.Set("Anthropic-Ratelimit-Unified-Reset", earlier)
++
++	clampClaudeUnifiedResets(headers, "3600", now)
++
++	if got := headers.Get("Anthropic-Ratelimit-Unified-Reset"); got != earlier {
++		t.Fatalf("Unified-Reset = %s, want unchanged %s", got, earlier)
++	}
++}

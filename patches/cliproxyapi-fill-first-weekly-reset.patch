@@ -1,3 +1,37 @@
+diff --git a/sdk/cliproxy/auth/conductor_cooldown.go b/sdk/cliproxy/auth/conductor_cooldown.go
+index 02e4f3e..0a7739b 100644
+--- a/sdk/cliproxy/auth/conductor_cooldown.go
++++ b/sdk/cliproxy/auth/conductor_cooldown.go
+@@ -1660,6 +1660,7 @@ func (m *Manager) MarkResult(ctx context.Context, result Result) {
+ 	var authSnapshot *Auth
+ 	cooldownStateChanged := false
+ 	scheduleUnauthorizedRefresh := false
++	weeklyResetChanged := false
+ 	now := time.Now()
+ 	// A 401 condemns the access token, except one a -and-cooldown rule matched: that only cools the credential.
+ 	rejectsToken := !result.Success && (result.Error == nil || result.Error.Code != ErrorCodeForceCooldown) && !shouldSkipCredentialCooldown(result.Error) && (statusCodeFromResult(result.Error) == http.StatusUnauthorized || isUnauthorizedError(result.Error))
+@@ -2370,10 +2371,12 @@ func (m *Manager) MarkResult(ctx context.Context, result Result) {
+ 		auth.UpdatedAt = now
+ 
+ 		if !result.SkipQuotaObservation {
++			weeklyResetBefore, hadWeeklyReset := weeklyResetUnix(auth)
+ 			auth.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
+ 			if modelState != nil {
+ 				modelState.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
+ 			}
++			weeklyResetChanged = recordWeeklyReset(auth, weeklyResetBefore, hadWeeklyReset)
+ 		}
+ 
+ 		_ = m.persistLocked(ctx, auth)
+@@ -2388,7 +2391,7 @@ func (m *Manager) MarkResult(ctx context.Context, result Result) {
+ 	if m.scheduler != nil && authSnapshot != nil {
+ 		credentialScopedResult := result.CredentialScope || scheduleUnauthorizedRefresh
+ 		var targetModels []string
+-		if !credentialScopedResult && modelKey != "" {
++		if !credentialScopedResult && !weeklyResetChanged && modelKey != "" {
+ 			targetModels = append(targetModels, modelKey)
+ 			if routeKey := canonicalModelKey(result.RouteModel); routeKey != "" && !sameCanonicalModelKey(routeKey, modelKey) {
+ 				targetModels = append(targetModels, routeKey)
 diff --git a/sdk/cliproxy/auth/scheduler.go b/sdk/cliproxy/auth/scheduler.go
 index 5e10145..5ede5f9 100644
 --- a/sdk/cliproxy/auth/scheduler.go
@@ -12,7 +46,7 @@ index 5e10145..5ede5f9 100644
  		picked = view.pickWeighted(predicate)
  	default:
 diff --git a/sdk/cliproxy/auth/selector.go b/sdk/cliproxy/auth/selector.go
-index db7f74f..9c28973 100644
+index d766c96..b38ff2e 100644
 --- a/sdk/cliproxy/auth/selector.go
 +++ b/sdk/cliproxy/auth/selector.go
 @@ -89,7 +89,8 @@ func weightedSelectorStateModel(ctx context.Context, availabilityModel string) s
@@ -37,13 +71,14 @@ index db7f74f..9c28973 100644
  // IsAuthAvailableForModel reports whether auth is eligible for selection on model at now.
 diff --git a/sdk/cliproxy/auth/weekly_reset_order.go b/sdk/cliproxy/auth/weekly_reset_order.go
 new file mode 100644
-index 0000000..d96483f
+index 0000000..8b01dc9
 --- /dev/null
 +++ b/sdk/cliproxy/auth/weekly_reset_order.go
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,160 @@
 +package auth
 +
 +import (
++	"encoding/json"
 +	"strconv"
 +	"strings"
 +	"time"
@@ -53,13 +88,14 @@ index 0000000..d96483f
 +// which a Claude subscription's shared seven-day window resets.
 +const weeklyResetSignal = "Anthropic-Ratelimit-Unified-7d-Reset"
 +
-+// weeklyResetAt returns the weekly window reset from the most recent quota
-+// snapshot observed for auth. A reset that has already passed is unknown,
-+// because the window has rolled over and its next reset has not been seen.
-+func weeklyResetAt(auth *Auth, now time.Time) (time.Time, bool) {
-+	if auth == nil {
-+		return time.Time{}, false
-+	}
++// weeklyResetMetadataKey persists the last observed weekly reset in the auth
++// file, because quota signals live only in memory and a restart would
++// otherwise leave every credential unordered until each one serves a request.
++const weeklyResetMetadataKey = "weekly_reset_at"
++
++// observedWeeklyReset returns the weekly reset carried by the most recent
++// in-memory quota snapshot for auth.
++func observedWeeklyReset(auth *Auth) (int64, bool) {
 +	var latest QuotaState
 +	found := false
 +	consider := func(quota QuotaState) {
@@ -78,10 +114,61 @@ index 0000000..d96483f
 +		}
 +	}
 +	if !found {
-+		return time.Time{}, false
++		return 0, false
 +	}
 +	unix, err := strconv.ParseInt(strings.TrimSpace(latest.Signals[weeklyResetSignal]), 10, 64)
 +	if err != nil || unix <= 0 {
++		return 0, false
++	}
++	return unix, true
++}
++
++// persistedWeeklyReset returns the weekly reset stored in the auth metadata.
++func persistedWeeklyReset(auth *Auth) (int64, bool) {
++	var unix int64
++	switch value := auth.Metadata[weeklyResetMetadataKey].(type) {
++	case int64:
++		unix = value
++	case int:
++		unix = int64(value)
++	case float64:
++		unix = int64(value)
++	case json.Number:
++		parsed, err := value.Int64()
++		if err != nil {
++			return 0, false
++		}
++		unix = parsed
++	case string:
++		parsed, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
++		if err != nil {
++			return 0, false
++		}
++		unix = parsed
++	default:
++		return 0, false
++	}
++	return unix, unix > 0
++}
++
++// weeklyResetUnix returns the newest known weekly reset for auth, preferring
++// the live observation over the persisted copy.
++func weeklyResetUnix(auth *Auth) (int64, bool) {
++	if auth == nil {
++		return 0, false
++	}
++	if unix, ok := observedWeeklyReset(auth); ok {
++		return unix, true
++	}
++	return persistedWeeklyReset(auth)
++}
++
++// weeklyResetAt returns the weekly window reset known for auth. A reset that
++// has already passed is unknown, because the window has rolled over and its
++// next reset has not been seen.
++func weeklyResetAt(auth *Auth, now time.Time) (time.Time, bool) {
++	unix, ok := weeklyResetUnix(auth)
++	if !ok {
 +		return time.Time{}, false
 +	}
 +	resetAt := time.Unix(unix, 0)
@@ -89,6 +176,23 @@ index 0000000..d96483f
 +		return time.Time{}, false
 +	}
 +	return resetAt, true
++}
++
++// recordWeeklyReset copies the observed weekly reset into the auth metadata so
++// the next persist writes it to disk. It reports whether the reset known for
++// auth differs from before, in which case every scheduler shard needs the new
++// snapshot rather than only the shards of the model that produced it.
++func recordWeeklyReset(auth *Auth, before int64, hadBefore bool) bool {
++	unix, ok := observedWeeklyReset(auth)
++	if !ok {
++		return false
++	}
++	if auth.Metadata != nil {
++		if persisted, okPersisted := persistedWeeklyReset(auth); !okPersisted || persisted != unix {
++			auth.Metadata[weeklyResetMetadataKey] = unix
++		}
++	}
++	return !hadBefore || before != unix
 +}
 +
 +// earliestWeeklyReset returns the index of the candidate whose weekly window
@@ -133,18 +237,21 @@ index 0000000..d96483f
 +}
 diff --git a/sdk/cliproxy/auth/weekly_reset_order_test.go b/sdk/cliproxy/auth/weekly_reset_order_test.go
 new file mode 100644
-index 0000000..19c2436
+index 0000000..1d77244
 --- /dev/null
 +++ b/sdk/cliproxy/auth/weekly_reset_order_test.go
-@@ -0,0 +1,166 @@
+@@ -0,0 +1,267 @@
 +package auth
 +
 +import (
 +	"context"
++	"net/http"
 +	"strconv"
 +	"testing"
 +	"time"
 +
++	internallogging "github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
++	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 +	cliproxyexecutor "github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/executor"
 +)
 +
@@ -301,5 +408,103 @@ index 0000000..19c2436
 +	}
 +	if got == nil || got.ID != "b" {
 +		t.Fatalf("pickSingle() after update auth = %#v, want b", got)
++	}
++}
++
++func TestFillFirstSelectorPick_UsesPersistedWeeklyReset(t *testing.T) {
++	t.Parallel()
++
++	now := time.Now()
++	selector := &FillFirstSelector{}
++	auths := []*Auth{
++		{ID: "a", Metadata: map[string]any{weeklyResetMetadataKey: float64(now.Add(72 * time.Hour).Unix())}},
++		{ID: "b", Metadata: map[string]any{weeklyResetMetadataKey: float64(now.Add(24 * time.Hour).Unix())}},
++	}
++
++	got, err := selector.Pick(context.Background(), "claude", "", cliproxyexecutor.Options{}, auths)
++	if err != nil {
++		t.Fatalf("Pick() error = %v", err)
++	}
++	if got == nil || got.ID != "b" {
++		t.Fatalf("Pick() auth = %#v, want b", got)
++	}
++}
++
++func TestWeeklyResetAt_LiveObservationBeatsPersisted(t *testing.T) {
++	t.Parallel()
++
++	now := time.Now()
++	live := now.Add(6 * 24 * time.Hour)
++	auth := &Auth{
++		ID:       "a",
++		Metadata: map[string]any{weeklyResetMetadataKey: float64(now.Add(-time.Hour).Unix())},
++		Quota:    weeklyResetQuota(live, now),
++	}
++
++	got, ok := weeklyResetAt(auth, now)
++	if !ok || !got.Equal(time.Unix(live.Unix(), 0)) {
++		t.Fatalf("weeklyResetAt() = %v, %t, want %v", got, ok, live)
++	}
++}
++
++func TestMarkResultPersistsWeeklyReset(t *testing.T) {
++	manager := NewManager(nil, nil, nil)
++	auth, errRegister := manager.Register(context.Background(), &Auth{
++		ID:       "weekly-reset-persist",
++		Provider: "claude",
++		Metadata: map[string]any{"type": "claude"},
++	})
++	if errRegister != nil || auth == nil {
++		t.Fatalf("Register() auth=%#v err=%v", auth, errRegister)
++	}
++
++	resetAt := time.Now().Add(3 * 24 * time.Hour).Unix()
++	ctx := internallogging.WithResponseHeadersHolder(context.Background())
++	internallogging.SetResponseHeaders(ctx, http.Header{
++		"Anthropic-Ratelimit-Unified-7d-Reset": []string{strconv.FormatInt(resetAt, 10)},
++	})
++	manager.MarkResult(ctx, Result{AuthID: auth.ID, Provider: "claude", Model: "claude-opus-5-5", Success: true})
++
++	updated, ok := manager.GetByID(auth.ID)
++	if !ok || updated == nil {
++		t.Fatal("auth not found after MarkResult")
++	}
++	if got, okPersisted := persistedWeeklyReset(updated); !okPersisted || got != resetAt {
++		t.Fatalf("persisted weekly reset = %d, %t, want %d", got, okPersisted, resetAt)
++	}
++}
++
++func TestMarkResultWeeklyResetReachesOtherModelShards(t *testing.T) {
++	now := time.Now()
++	reg := registry.GetGlobalRegistry()
++	for _, authID := range []string{"weekly-shard-a", "weekly-shard-b"} {
++		reg.RegisterClient(authID, "claude", []*registry.ModelInfo{{ID: "claude-opus-5-5"}, {ID: "claude-haiku-5-5"}})
++		t.Cleanup(func() { reg.UnregisterClient(authID) })
++	}
++
++	manager := NewManager(nil, &FillFirstSelector{}, nil)
++	for _, auth := range []*Auth{
++		{ID: "weekly-shard-a", Provider: "claude", Metadata: map[string]any{weeklyResetMetadataKey: float64(now.Add(72 * time.Hour).Unix())}},
++		{ID: "weekly-shard-b", Provider: "claude", Metadata: map[string]any{"type": "claude"}},
++	} {
++		if _, errRegister := manager.Register(context.Background(), auth); errRegister != nil {
++			t.Fatalf("Register(%s) error = %v", auth.ID, errRegister)
++		}
++	}
++
++	got, errPick := manager.scheduler.pickSingle(context.Background(), "claude", "claude-haiku-5-5", cliproxyexecutor.Options{}, nil)
++	if errPick != nil || got == nil || got.ID != "weekly-shard-a" {
++		t.Fatalf("pickSingle() before observation = %#v, %v, want weekly-shard-a", got, errPick)
++	}
++
++	ctx := internallogging.WithResponseHeadersHolder(context.Background())
++	internallogging.SetResponseHeaders(ctx, http.Header{
++		"Anthropic-Ratelimit-Unified-7d-Reset": []string{strconv.FormatInt(now.Add(24*time.Hour).Unix(), 10)},
++	})
++	manager.MarkResult(ctx, Result{AuthID: "weekly-shard-b", Provider: "claude", Model: "claude-opus-5-5", Success: true})
++
++	got, errPick = manager.scheduler.pickSingle(context.Background(), "claude", "claude-haiku-5-5", cliproxyexecutor.Options{}, nil)
++	if errPick != nil || got == nil || got.ID != "weekly-shard-b" {
++		t.Fatalf("pickSingle() after observation = %#v, %v, want weekly-shard-b", got, errPick)
 +	}
 +}
