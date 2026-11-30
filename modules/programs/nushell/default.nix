@@ -12,6 +12,8 @@
   cade = inputs.cade.packages.${system}.default;
 in {
   config = mkIf config.modules.programs."${pkg}".enable {
+    environment.shells = [config.modules.programs."${pkg}".package];
+
     hjem.users."ominit" = {
       files = mkMerge [
         {
