@@ -29,5 +29,17 @@
     battery:*:*:dmi:*
      CHARGE_LIMIT=80,85
   '';
-  services.displayManager.noctalia-greeter.enable = true;
+  services.displayManager.noctalia-greeter = {
+    enable = true;
+    passwordlessSyncUsers = ["ominit"];
+    settings = {
+      session.default = "niri";
+      user.default = "ominit";
+      appearance.scheme = "Synced";
+      keyboard = {
+        layout = "us";
+        variant = "colemak";
+      };
+    };
+  };
 }
