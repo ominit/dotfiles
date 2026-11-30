@@ -33,7 +33,7 @@ in {
       config = {
         common = {
           default = ["wlr" "gtk"];
-          "org.freedesktop.impl.portal.FileChooser" = ["gtk"];
+          "org.freedesktop.impl.portal.FileChooser" = lib.mkDefault ["gtk"];
           "org.freedesktop.impl.portal.Screenshot" = ["wlr"];
           "org.freedesktop.impl.portal.Screencast" = ["wlr"];
         };

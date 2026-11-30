@@ -395,6 +395,26 @@
         "type": "github"
       }
     },
+    "luciole": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796055816,
+        "narHash": "sha256-bbT6Sb3uzYjpLOwrXWNb2v8amh/vOwTubQfXCvj2Yfg=",
+        "owner": "noctalia-dev",
+        "repo": "luciole",
+        "rev": "f321d906fef2cd6c904fd135671f50ab61c7e7b2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "noctalia-dev",
+        "repo": "luciole",
+        "type": "github"
+      }
+    },
     "multiverse": {
       "locked": {
         "lastModified": 1795908769,
@@ -625,16 +645,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1795847574,
-        "narHash": "sha256-uLJ/a1bKIRidCRedgewNzv5H9zzBQ7DtocBSnX2HG+A=",
+        "lastModified": 1796001216,
+        "narHash": "sha256-Bb+EZ9HMzHTEmd7mb4LV4eZN0W0M9P5VBEleWpB6iws=",
         "owner": "noctalia-dev",
-        "repo": "noctalia-shell",
-        "rev": "87c63f1ccdc71c4972673153d7e52c95cc5b6f3f",
+        "repo": "noctalia",
+        "rev": "9821cc37407a6e74579c0dd99533aa8d6d11740e",
         "type": "github"
       },
       "original": {
         "owner": "noctalia-dev",
-        "repo": "noctalia-shell",
+        "repo": "noctalia",
         "type": "github"
       }
     },
@@ -698,6 +718,7 @@
         "helium": "helium",
         "hjem": "hjem",
         "llm-agents": "llm-agents",
+        "luciole": "luciole",
         "multiverse": "multiverse",
         "ncro": "ncro",
         "nix-index-database": "nix-index-database",

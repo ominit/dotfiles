@@ -46,6 +46,10 @@
       vicinae.enable = true;
       noctalia.enable = true;
       noctalia.package = inputs.noctalia.packages.${system}.default;
+      luciole = {
+        enable = true;
+        package = inputs.luciole.packages.${system}.default;
+      };
       jujutsu.enable = true;
       watt.enable = true;
       zellij.enable = true;

@@ -29,5 +29,5 @@
     battery:*:*:dmi:*
      CHARGE_LIMIT=80,85
   '';
-  services.displayManager.ly.enable = true;
+  services.displayManager.noctalia-greeter.enable = true;
 }

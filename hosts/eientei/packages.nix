@@ -15,7 +15,6 @@ with pkgs; [
   libreoffice
   slack
   signal-desktop
-  nautilus
   zenity
   cava
   feh
