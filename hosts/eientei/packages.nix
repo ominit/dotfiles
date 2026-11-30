@@ -10,6 +10,7 @@ with pkgs; [
   fastfetch
   inputs.helium.packages.${system}.helium
   inputs.zen-browser.packages.${system}.beta
+  inputs.t3code.packages.${system}.t3code-nightly
   zed-editor
   libreoffice
   slack
