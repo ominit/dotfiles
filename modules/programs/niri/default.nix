@@ -22,22 +22,9 @@ in {
 
     xdg.portal = {
       enable = true;
-      wlr.enable = true;
       extraPortals = with pkgs; [
         xdg-desktop-portal-gtk
       ];
-      configPackages = with pkgs; [
-        xdg-desktop-portal-wlr
-        xdg-desktop-portal-gtk
-      ];
-      config = {
-        common = {
-          default = ["wlr" "gtk"];
-          "org.freedesktop.impl.portal.FileChooser" = lib.mkDefault ["gtk"];
-          "org.freedesktop.impl.portal.Screenshot" = ["wlr"];
-          "org.freedesktop.impl.portal.Screencast" = ["wlr"];
-        };
-      };
     };
 
     programs.niri = {

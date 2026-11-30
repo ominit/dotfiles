@@ -52,10 +52,7 @@ in {
 
     xdg.portal = {
       extraPortals = [cfg.package];
-      config = {
-        common."org.freedesktop.impl.portal.FileChooser" = ["luciole" "gtk"];
-        niri."org.freedesktop.impl.portal.FileChooser" = lib.mkForce ["luciole" "gtk"];
-      };
+      config.niri."org.freedesktop.impl.portal.FileChooser" = lib.mkForce ["luciole" "gtk"];
     };
   };
 
