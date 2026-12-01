@@ -33,6 +33,11 @@ environment {
   QT_QPA_PLATFORMTHEME "qt6ct"
 }
 
+cursor {
+    xcursor-theme "radium_two_purple"
+    xcursor-size 32
+}
+
 output "Samsung Electric Company Odyssey G40B HCJX706094" {
     // mode "1920x1080@240.000"
     // variable-refresh-rate

@@ -44,6 +44,7 @@
         package = pkgs.niri_git;
       };
       vicinae.enable = true;
+      cursor.enable = true;
       noctalia.enable = true;
       noctalia.package = inputs.noctalia.packages.${system}.default;
       luciole = {
