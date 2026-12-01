@@ -89,6 +89,13 @@
       inputs.treefmt-nix.follows = "treefmt-nix";
     };
 
+    nix-relay = {
+      url = "github:ominit/nix-relay";
+      inputs.nixpkgs.follows = "nixpkgs";
+      inputs.flake-parts.follows = "flake-parts";
+      inputs.treefmt-nix.follows = "treefmt-nix";
+    };
+
     t3code = {
       url = "github:ominit/t3code-flake";
       inputs.nixpkgs.follows = "nixpkgs";
