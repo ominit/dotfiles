@@ -1,1 +1,3 @@
 - Services reachable from other machines take the next free port starting at 10000. Services only used on the same machine take the next free port starting at 20000. Every host sets its ports explicitly.
+- Services bind 0.0.0.0. Only bind localhost when the service is local by nature.
+- Refer to machines by their short netbird hostname, like `makai`, not an IP or a full domain.
