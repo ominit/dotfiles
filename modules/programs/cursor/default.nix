@@ -27,10 +27,24 @@
     UpArrow = ["up-arrow" "center_ptr" "sb_up_arrow"];
   };
 
-  theme = pkgs.runCommand "${name}-cursor-theme" {nativeBuildInputs = [pkgs.win2xcur];} ''
+  sizes = [32 40 48 60 64 72 80 96];
+
+  theme = pkgs.runCommand "${name}-cursor-theme" {nativeBuildInputs = with pkgs; [win2xcur xcur2png xcursorgen];} ''
     dir=$out/share/icons/${name}
     mkdir -p $dir/cursors
-    win2xcur ${./${name}}/* -o $dir/cursors
+    for size in ${toString sizes}; do
+      mkdir -p raw/$size
+      win2xcur --scale $(awk "BEGIN { print $size / 32 }") ${./${name}}/* -o raw/$size
+    done
+    for cursor in raw/32/*; do
+      cursor=$(basename $cursor)
+      for size in ${toString sizes}; do
+        mkdir -p png/$size/$cursor
+        xcur2png -q -d png/$size/$cursor -c png/$size/$cursor/conf raw/$size/$cursor > /dev/null
+        grep -v '^#' png/$size/$cursor/conf | awk -v size=$size -v dir=png/$size/$cursor '{ print size, $2, $3, dir "/" $4, $5 }'
+      done > $cursor.conf
+      xcursorgen $cursor.conf $dir/cursors/$cursor
+    done
     cd $dir/cursors
     ${lib.concatStrings (lib.mapAttrsToList (src: links:
       lib.concatMapStrings (link: "ln -s ${src} ${link}\n") links)
