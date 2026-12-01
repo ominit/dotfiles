@@ -16,6 +16,22 @@
         "type": "github"
       }
     },
+    "advisory-db_2": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797871198,
+        "narHash": "sha256-/PxJfGiv7cWiOX9AVspOzXaSJO8HMBpuPi9VR3Ax/Sc=",
+        "owner": "rustsec",
+        "repo": "advisory-db",
+        "rev": "068bac9e95e91bee1954a626d600301380d8cbe2",
+        "type": "github"
+      },
+      "original": {
+        "owner": "rustsec",
+        "repo": "advisory-db",
+        "type": "github"
+      }
+    },
     "baseline": {
       "inputs": {
         "advisory-db": "advisory-db",
@@ -31,6 +47,29 @@
         "owner": "ominit",
         "repo": "baseline",
         "rev": "674b4415dfdf98f334c764a72adcc8c333004892",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ominit",
+        "repo": "baseline",
+        "type": "github"
+      }
+    },
+    "baseline_2": {
+      "inputs": {
+        "advisory-db": "advisory-db_2",
+        "flake-parts": "flake-parts_4",
+        "nixpkgs": "nixpkgs_5",
+        "rewind": "rewind_2",
+        "rust-overlay": "rust-overlay_3",
+        "treefmt-nix": "treefmt-nix_2"
+      },
+      "locked": {
+        "lastModified": 1798449479,
+        "narHash": "sha256-HrpungFjtPLDCWWnt9Ojr/0F+j5yHQTWof+Si91khF8=",
+        "owner": "ominit",
+        "repo": "baseline",
+        "rev": "655476d12a9eddc78ef6b54e32005dccc8bf2f06",
         "type": "github"
       },
       "original": {
@@ -271,7 +310,8 @@
     "flake-parts_4": {
       "inputs": {
         "nixpkgs-lib": [
-          "t3code",
+          "nix-relay",
+          "baseline",
           "nixpkgs"
         ]
       },
@@ -290,6 +330,27 @@
       }
     },
     "flake-parts_5": {
+      "inputs": {
+        "nixpkgs-lib": [
+          "t3code",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796169493,
+        "narHash": "sha256-Ljl9I/IJyDOIfWQtXod8f81JnDgc4HoveQrobekrtX4=",
+        "owner": "hercules-ci",
+        "repo": "flake-parts",
+        "rev": "63bf28d1422cb81de4e64a29cb4c7b92ca5d97fc",
+        "type": "github"
+      },
+      "original": {
+        "owner": "hercules-ci",
+        "repo": "flake-parts",
+        "type": "github"
+      }
+    },
+    "flake-parts_6": {
       "inputs": {
         "nixpkgs-lib": [
           "yiju",
@@ -568,6 +629,29 @@
         "type": "github"
       }
     },
+    "nix-relay": {
+      "inputs": {
+        "baseline": "baseline_2",
+        "nixpkgs": [
+          "nix-relay",
+          "baseline",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798487995,
+        "narHash": "sha256-sLUsTaEOP/jFtGK3rgfxwcag7H36hxbQOyI/RdDdMjw=",
+        "owner": "ominit",
+        "repo": "nix-relay",
+        "rev": "5f44aafa88a99546be1daf0bdcaa050058af4fcf",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ominit",
+        "repo": "nix-relay",
+        "type": "github"
+      }
+    },
     "nixbot": {
       "inputs": {
         "nixpkgs": [
@@ -590,7 +674,7 @@
     },
     "nixos-hardware": {
       "inputs": {
-        "nixpkgs": "nixpkgs_5"
+        "nixpkgs": "nixpkgs_6"
       },
       "locked": {
         "lastModified": 1798198005,
@@ -707,6 +791,22 @@
     "nixpkgs_5": {
       "locked": {
         "lastModified": 1797460341,
+        "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
+        "owner": "nixos",
+        "repo": "nixpkgs",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nixos",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "nixpkgs_6": {
+      "locked": {
+        "lastModified": 1797460341,
         "narHash": "sha256-vaHcLEvJYSWZxA8JACbMyoInlrige/XJbC8mJBsitds=",
         "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
         "type": "tarball",
@@ -717,7 +817,7 @@
         "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.xz"
       }
     },
-    "nixpkgs_6": {
+    "nixpkgs_7": {
       "locked": {
         "lastModified": 1798133650,
         "narHash": "sha256-2rvXFYkA23euPm2t5DRYd3QPDFRqZ29gRciOCJCUpuU=",
@@ -733,7 +833,7 @@
         "type": "github"
       }
     },
-    "nixpkgs_7": {
+    "nixpkgs_8": {
       "locked": {
         "lastModified": 1792773339,
         "narHash": "sha256-rZLrzrC6i+jnTAlvPZHogKDulY7WWDEv9hJeHieO7Zw=",
@@ -885,6 +985,22 @@
         "type": "github"
       }
     },
+    "rewind_2": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797630956,
+        "narHash": "sha256-dxDWaEDxvN1XO6DjwLHzj/J+/kYzGh2RFcqf/rDhyFE=",
+        "owner": "fzakaria",
+        "repo": "rewindvm",
+        "rev": "5c70de0cc517585941774502b99fbf834846659e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "fzakaria",
+        "repo": "rewindvm",
+        "type": "github"
+      }
+    },
     "root": {
       "inputs": {
         "cade": "cade",
@@ -900,14 +1016,15 @@
         "multiverse": "multiverse_2",
         "ncro": "ncro",
         "nix-index-database": "nix-index-database",
+        "nix-relay": "nix-relay",
         "nixbot": "nixbot",
         "nixos-hardware": "nixos-hardware",
         "nixos-wsl": "nixos-wsl",
-        "nixpkgs": "nixpkgs_6",
+        "nixpkgs": "nixpkgs_7",
         "noctalia": "noctalia",
         "sops-nix": "sops-nix",
         "t3code": "t3code",
-        "treefmt-nix": "treefmt-nix_3",
+        "treefmt-nix": "treefmt-nix_4",
         "watt": "watt",
         "yiju": "yiju",
         "zen-browser": "zen-browser"
@@ -955,6 +1072,28 @@
       "inputs": {
         "nixpkgs": [
           "kraai",
+          "baseline",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1798273644,
+        "narHash": "sha256-oU9IMC79Amgv5Jl6PtP6srMdS56c/ApC9rKzVBIEIxg=",
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "rev": "88bc42d9c5909c2ef279c8231f6f128805dae3a8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "oxalica",
+        "repo": "rust-overlay",
+        "type": "github"
+      }
+    },
+    "rust-overlay_3": {
+      "inputs": {
+        "nixpkgs": [
+          "nix-relay",
           "baseline",
           "nixpkgs"
         ]
@@ -1025,11 +1164,11 @@
     },
     "t3code": {
       "inputs": {
-        "flake-parts": "flake-parts_4",
+        "flake-parts": "flake-parts_5",
         "nixpkgs": [
           "nixpkgs"
         ],
-        "treefmt-nix": "treefmt-nix_2"
+        "treefmt-nix": "treefmt-nix_3"
       },
       "locked": {
         "lastModified": 1798473799,
@@ -1070,7 +1209,8 @@
     "treefmt-nix_2": {
       "inputs": {
         "nixpkgs": [
-          "t3code",
+          "nix-relay",
+          "baseline",
           "nixpkgs"
         ]
       },
@@ -1091,6 +1231,7 @@
     "treefmt-nix_3": {
       "inputs": {
         "nixpkgs": [
+          "t3code",
           "nixpkgs"
         ]
       },
@@ -1109,6 +1250,26 @@
       }
     },
     "treefmt-nix_4": {
+      "inputs": {
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796678579,
+        "narHash": "sha256-2Q/NnIZQfZPvRPTXRUA0+3CCPJ8MvgqtYmSM3Q+wz0s=",
+        "owner": "numtide",
+        "repo": "treefmt-nix",
+        "rev": "a6b1779a5e91ce6f4533c1dba3317c5f2d71510a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "treefmt-nix",
+        "type": "github"
+      }
+    },
+    "treefmt-nix_5": {
       "inputs": {
         "nixpkgs": [
           "yiju",
@@ -1201,11 +1362,11 @@
     },
     "yiju": {
       "inputs": {
-        "flake-parts": "flake-parts_5",
-        "nixpkgs": "nixpkgs_7",
+        "flake-parts": "flake-parts_6",
+        "nixpkgs": "nixpkgs_8",
         "pyproject-build-systems": "pyproject-build-systems_2",
         "pyproject-nix": "pyproject-nix_2",
-        "treefmt-nix": "treefmt-nix_4",
+        "treefmt-nix": "treefmt-nix_5",
         "uv2nix": "uv2nix_2"
       },
       "locked": {

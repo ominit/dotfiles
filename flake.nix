@@ -90,6 +90,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    nix-relay.url = "github:ominit/nix-relay";
+
     t3code = {
       url = "github:ominit/t3code-flake";
       inputs.nixpkgs.follows = "nixpkgs";
