@@ -75,7 +75,7 @@ in {
                 (lib.mkAfter [./skills/unslop/SKILL.md])
               ];
               mcpServers = ["notion"];
-              skills = ["frontend-design"];
+              skills = ["coderabbit" "frontend-design"];
             }
             (lib.mkIf cfg.${name}.enable (harness.defaults or {}))
           ])
