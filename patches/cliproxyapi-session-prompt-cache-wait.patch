@@ -109,10 +109,10 @@ index 0000000..f1e8a61
 +	}
 +}
 diff --git a/sdk/cliproxy/auth/conductor_selection.go b/sdk/cliproxy/auth/conductor_selection.go
-index a328451..7ee3299 100644
+index 6d539f3..f812f77 100644
 --- a/sdk/cliproxy/auth/conductor_selection.go
 +++ b/sdk/cliproxy/auth/conductor_selection.go
-@@ -2508,6 +2508,9 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
+@@ -2522,6 +2522,9 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
  	if len(candidates) > 0 {
  		available, selectorAuths, errAvailable = m.availableAuthsForSelector(ctx, selector, candidates, provider, model, now, schedulerAcross, opts.Headers)
  		if errAvailable != nil && !canInspectUnavailableAffinity {
@@ -122,28 +122,18 @@ index a328451..7ee3299 100644
  			m.mu.RUnlock()
  			m.warnLogAuthUnavailable(ctx, []string{provider}, model, opts, tried, errAvailable)
  			return nil, nil, errAvailable
-@@ -2523,6 +2526,7 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
- 		accountingAuths = fullAvailable
- 	}
- 	transientAuthIDs := m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinityCandidates, model, now, opts.Headers)
-+	recoveries := m.sessionAffinityRecoveries(ctx, selector, affinityCandidates, model, now, opts.Headers)
- 	m.mu.RUnlock()
- 
- 	selected, handled, excluded, errPick := m.pickViaPluginScheduler(ctx, pluginScheduler, provider, []string{provider}, model, opts, tried, available)
-@@ -2558,10 +2562,12 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
- 				accountingAuths = nil
- 			}
- 			transientAuthIDs = m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinityCandidates, model, now, opts.Headers)
-+			recoveries = m.sessionAffinityRecoveries(ctx, selector, affinityCandidates, model, now, opts.Headers)
+@@ -2575,8 +2578,10 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
  			m.mu.RUnlock()
  		}
+ 		transientAuthIDs := m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinitySnapshots, model, opts, now)
++		recoveries := m.sessionAffinityRecoveries(ctx, selector, affinitySnapshots, model, now, opts.Headers)
  		selectorCtx := selectorContextForAvailableAuths(ctx, selector, model)
  		selectorCtx = withSessionAffinityTransientAuthIDs(selectorCtx, transientAuthIDs)
 +		selectorCtx = withSessionAffinityRecoveries(selectorCtx, recoveries)
  		if accountingAuths != nil {
  			selectorCtx = context.WithValue(selectorCtx, weightedAccountingPoolKey{}, accountingAuths)
  		}
-@@ -3006,6 +3012,9 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
+@@ -3021,6 +3026,9 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
  	if len(candidates) > 0 {
  		available, selectorAuths, errAvailable = m.availableAuthsForSelector(ctx, selector, candidates, "mixed", model, now, schedulerAcross, opts.Headers)
  		if errAvailable != nil && !canInspectUnavailableAffinity {
@@ -153,21 +143,11 @@ index a328451..7ee3299 100644
  			m.mu.RUnlock()
  			m.warnLogAuthUnavailable(ctx, providers, model, opts, tried, errAvailable)
  			return nil, nil, "", errAvailable
-@@ -3021,6 +3030,7 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
- 		accountingAuths = fullAvailable
- 	}
- 	transientAuthIDs := m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinityCandidates, model, now, opts.Headers)
-+	recoveries := m.sessionAffinityRecoveries(ctx, selector, affinityCandidates, model, now, opts.Headers)
- 	m.mu.RUnlock()
- 
- 	selected, handled, excluded, errPick := m.pickViaPluginScheduler(ctx, pluginScheduler, "mixed", providers, model, opts, tried, available)
-@@ -3056,10 +3066,12 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
- 				accountingAuths = nil
- 			}
- 			transientAuthIDs = m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinityCandidates, model, now, opts.Headers)
-+			recoveries = m.sessionAffinityRecoveries(ctx, selector, affinityCandidates, model, now, opts.Headers)
+@@ -3074,8 +3082,10 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
  			m.mu.RUnlock()
  		}
+ 		transientAuthIDs := m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinitySnapshots, model, opts, now)
++		recoveries := m.sessionAffinityRecoveries(ctx, selector, affinitySnapshots, model, now, opts.Headers)
  		selectorCtx := selectorContextForAvailableAuths(ctx, selector, model)
  		selectorCtx = withSessionAffinityTransientAuthIDs(selectorCtx, transientAuthIDs)
 +		selectorCtx = withSessionAffinityRecoveries(selectorCtx, recoveries)
@@ -175,10 +155,10 @@ index a328451..7ee3299 100644
  			selectorCtx = context.WithValue(selectorCtx, weightedAccountingPoolKey{}, accountingAuths)
  		}
 diff --git a/sdk/cliproxy/auth/selector.go b/sdk/cliproxy/auth/selector.go
-index b38ff2e..ddef493 100644
+index 805ee38..e62ec34 100644
 --- a/sdk/cliproxy/auth/selector.go
 +++ b/sdk/cliproxy/auth/selector.go
-@@ -1411,6 +1411,7 @@ type SessionAffinitySelector struct {
+@@ -1414,6 +1414,7 @@ type SessionAffinitySelector struct {
  	subagentAffinity  bool
  	rebindOnQuotaOnly bool
  	rebindOnNever     bool
@@ -186,7 +166,7 @@ index b38ff2e..ddef493 100644
  }
  
  const (
-@@ -1740,6 +1741,11 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
+@@ -1746,6 +1747,11 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
  				return s.pickWithAffinityReservation(ctx, provider, model, opts, available, auth, &reservation)
  			}
  		}
@@ -197,8 +177,8 @@ index b38ff2e..ddef493 100644
 +		}
  		if s.rebindOnNever {
  			bind(cachedAuthID, false)
- 			errBound := s.unavailableBoundAuthError(ctx, availabilityCandidates, model, cachedAuthID, now)
-@@ -2364,12 +2370,21 @@ func (s *SessionAffinitySelector) OnResult(res Result) {
+ 			errBound := s.unavailableBoundAuthError(ctx, availabilityCandidates, model, opts, cachedAuthID, now)
+@@ -2370,12 +2376,21 @@ func (s *SessionAffinitySelector) OnResult(res Result) {
  	}
  	if res.Success {
  		s.cache.Touch(cacheKey, res.AuthID)
