@@ -35,7 +35,7 @@ environment {
 
 cursor {
     xcursor-theme "radium_two_purple"
-    xcursor-size 48
+    xcursor-size 32
 }
 
 output "Samsung Electric Company Odyssey G40B HCJX706094" {
