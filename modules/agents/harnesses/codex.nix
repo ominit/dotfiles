@@ -1,10 +1,29 @@
 {
+  config,
   inputs,
   lib,
   pkgs,
 }: {
   package = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.codex;
   settingsType = (pkgs.formats.toml {}).type;
+
+  defaults.settings = {
+    model_provider = "cliproxyapi";
+    model_providers.cliproxyapi = {
+      name = "CLIProxyAPI";
+      base_url = "http://makai:10014/v1";
+      wire_api = "responses";
+      auth = {
+        command = "${pkgs.coreutils}/bin/cat";
+        args = [config.sops.secrets."cliproxyKey".path];
+      };
+    };
+  };
+
+  nixos.sops.secrets."cliproxyKey" = {
+    owner = "ominit";
+    mode = "0400";
+  };
 
   configure = cfg: let
     toToml = value:
