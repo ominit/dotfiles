@@ -6,6 +6,7 @@
 }: {
   package = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
   settingsType = (pkgs.formats.json {}).type;
+  skillsDir = ".claude/skills";
 
   defaults.settings = {
     attribution = {
@@ -50,27 +51,17 @@
   in {
     inherit package;
 
-    files =
-      lib.optionalAttrs (cfg.agentFiles != []) {
-        ".claude/CLAUDE.md" = {
-          text = lib.concatMapStringsSep "\n\n" builtins.readFile cfg.agentFiles;
-          clobber = true;
-        };
-      }
-      // lib.mapAttrs' (name: source:
-        lib.nameValuePair ".claude/skills/${name}" {
-          inherit source;
-          clobber = true;
-        })
-      cfg.skills;
+    files = lib.optionalAttrs (cfg.agentFiles != []) {
+      ".claude/CLAUDE.md" = {
+        text = lib.concatMapStringsSep "\n\n" builtins.readFile cfg.agentFiles;
+        clobber = true;
+      };
+    };
 
     etc = lib.optionalAttrs (cfg.settings != {}) {
       "claude-code/managed-settings.json".source = json.generate "claude-managed-settings.json" cfg.settings;
     };
 
-    tmpfiles = [
-      "d %h/.claude 0700 - - -"
-      "d %h/.claude/skills 0700 - - -"
-    ];
+    tmpfiles = ["d %h/.claude 0700 - - -"];
   };
 }

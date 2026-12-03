@@ -5,6 +5,8 @@
 }: {
   package = multiverse.latest.opencode;
   settingsType = (pkgs.formats.json {}).type;
+  skillsDir = ".config/opencode/skills";
+  readsSharedSkills = true;
 
   configure = cfg: let
     json = pkgs.formats.json {};
@@ -37,23 +39,13 @@
   in {
     inherit package;
 
-    files =
-      lib.optionalAttrs (cfg.agentFiles != []) {
-        ".config/opencode/AGENTS.md" = {
-          text = lib.concatMapStringsSep "\n\n" builtins.readFile cfg.agentFiles;
-          clobber = true;
-        };
-      }
-      // lib.mapAttrs' (name: source:
-        lib.nameValuePair ".config/opencode/skills/${name}" {
-          inherit source;
-          clobber = true;
-        })
-      cfg.skills;
+    files = lib.optionalAttrs (cfg.agentFiles != []) {
+      ".config/opencode/AGENTS.md" = {
+        text = lib.concatMapStringsSep "\n\n" builtins.readFile cfg.agentFiles;
+        clobber = true;
+      };
+    };
 
-    tmpfiles = [
-      "d %h/.config/opencode 0700 - - -"
-      "d %h/.config/opencode/skills 0700 - - -"
-    ];
+    tmpfiles = ["d %h/.config/opencode 0700 - - -"];
   };
 }

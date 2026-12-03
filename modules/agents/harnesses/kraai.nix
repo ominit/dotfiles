@@ -6,6 +6,7 @@
     exec ${lib.getExe pkgs.nix} run github:kraai-io/kraai -- "$@"
   '';
   settingsType = (pkgs.formats.toml {}).type;
+  readsSharedSkills = true;
 
   configure = cfg: {
     package = cfg.package;

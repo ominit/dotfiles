@@ -6,6 +6,8 @@
 }: {
   package = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.codex;
   settingsType = (pkgs.formats.toml {}).type;
+  skillsDir = ".codex/skills";
+  readsSharedSkills = true;
 
   defaults.settings = {
     model_provider = "cliproxyapi";
@@ -59,23 +61,13 @@
   in {
     inherit package;
 
-    files =
-      lib.optionalAttrs (cfg.agentFiles != []) {
-        ".codex/AGENTS.md" = {
-          text = lib.concatMapStringsSep "\n\n" builtins.readFile cfg.agentFiles;
-          clobber = true;
-        };
-      }
-      // lib.mapAttrs' (name: source:
-        lib.nameValuePair ".codex/skills/${name}" {
-          inherit source;
-          clobber = true;
-        })
-      cfg.skills;
+    files = lib.optionalAttrs (cfg.agentFiles != []) {
+      ".codex/AGENTS.md" = {
+        text = lib.concatMapStringsSep "\n\n" builtins.readFile cfg.agentFiles;
+        clobber = true;
+      };
+    };
 
-    tmpfiles = [
-      "d %h/.codex 0700 - - -"
-      "d %h/.codex/skills 0700 - - -"
-    ];
+    tmpfiles = ["d %h/.codex 0700 - - -"];
   };
 }
