@@ -8,3 +8,4 @@ Don't add comments, README text, or other documentation unless asked. The only e
 
 Don't put the user's real setup into code, tests, or docs. That covers ports, hostnames, IPs, paths, and usernames.
 
+Only run Claude models through Claude Code. When you pick a model for another harness or for a delegated task on another provider, never choose a Claude model.
