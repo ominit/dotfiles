@@ -19,7 +19,7 @@ with pkgs; [
   cava
   feh
   vesktop
-  (obsidian.override {electron = electron_43;})
+  obsidian
   ffmpeg
   mpv
   ffmpegthumbnailer
