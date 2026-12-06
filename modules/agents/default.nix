@@ -101,7 +101,7 @@ in {
                   (lib.mkBefore [./AGENTS.md])
                   (lib.mkAfter [./skills/unslop/SKILL.md])
                 ];
-                mcpServers = ["notion"];
+                mcpServers = ["notion" "linear"];
               }
               (lib.mkIf cfg.${name}.enable (harness.defaults or {}))
             ])
