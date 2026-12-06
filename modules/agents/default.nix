@@ -107,7 +107,7 @@ in {
             ])
           harnesses
           // {
-            skills = ["coderabbit" "frontend-design" "socratic-tutor"];
+            skills = ["coderabbit" "frontend-design" "linear" "socratic-tutor"];
           };
       }
       (lib.mkIf (enabledHarnesses != []) {
