@@ -63,6 +63,14 @@
     # journald must start writing to disk after the journal bind mount exists
     systemd.services.systemd-journal-flush.after = ["persistence-bind-mounts.service"];
 
+    modules.ssh = {
+      hostKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICYLAtQ/b4b9Mnnhs3Y7Ch/RbguaWN4/yfLO41WHjCfS";
+      userKey = {
+        generate = true;
+        path = "/data/home/ominit/.ssh/id_ed25519";
+      };
+    };
+
     services.openssh = {
       enable = true;
       hostKeys = [
@@ -75,24 +83,12 @@
 
     sops.defaultSopsFile = ./../../secrets/tianxuan-1.yaml;
     sops.secrets."hashedPassword".neededForUsers = true;
-    sops.secrets."sshKey" = {
-      path = "/data/home/ominit/.ssh/id_ed25519";
-      owner = "ominit";
-      group = "users";
-      mode = "0400";
-    };
 
     users.mutableUsers = false;
     users.users."ominit" = {
       isNormalUser = true;
       extraGroups = ["wheel"];
       shell = config.modules.programs.nushell.package;
-      openssh.authorizedKeys.keys = [
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ0KtEKf415TSy1cD+ED/33V7YTtY/I7FZjNR/FNpzXf ominit@wsl"
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK1Vj5MoiiaBQzdEEXGP6zVQbszLDLHKKVB1E5SZWETg ominit@eientei"
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKoQZP933Mc12GwEoUiOt+LZ4b+/5+Bq/T0lSryEXAu9 ominit@makai"
-        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO34kE4UYJuA0Zl+WJOwJyx9J8TsBs9hy4iVSuzwdx9B ominit@mayohiga"
-      ];
       hashedPasswordFile = config.sops.secrets."hashedPassword".path;
       packages = with pkgs; [
         nh

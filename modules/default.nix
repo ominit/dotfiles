@@ -5,5 +5,5 @@
   programs = filesIn ./programs;
   persistence = filesIn ./persistence;
 in {
-  imports = [./agents ./autodeploy ./ncro.nix ./pangolin ./t3code] ++ programs ++ persistence;
+  imports = [./agents ./autodeploy ./generators ./ncro.nix ./pangolin ./ssh ./t3code] ++ programs ++ persistence;
 }

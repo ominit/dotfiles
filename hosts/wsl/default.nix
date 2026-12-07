@@ -46,6 +46,8 @@
       ];
     };
 
+    modules.ssh.userKey.publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ0KtEKf415TSy1cD+ED/33V7YTtY/I7FZjNR/FNpzXf ominit@wsl";
+
     wsl.enable = true;
     wsl.defaultUser = "ominit";
 
