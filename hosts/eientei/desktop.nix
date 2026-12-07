@@ -36,6 +36,7 @@
       session.default = "niri";
       user.default = "ominit";
       appearance.scheme = "Synced";
+      clock.time_format = "%-I:%M";
       keyboard = {
         layout = "us";
         variant = "colemak";
