@@ -22,7 +22,7 @@ This workflow is still a work in progress. If something isn't covered here, or y
 ## Description and comments
 
 - Never edit an issue's description after it is created. It belongs to whoever wrote it.
-- The summary comment starts with `## Summary`. Find it by that heading, and create it if it is missing. Edit it in place so it always describes the total change, ending with a status line: committed locally and not pushed, or a link to the commit or PR. For a visual change, add before and after screenshots.
+- The summary comment starts with `## Summary`. Find it by that heading, and create it if it is missing. Edit it in place so it always describes the total change, ending with a status line: not committed, committed locally and not pushed, or a link to the commit or PR. For a visual change, add before and after screenshots.
 - Don't post any comment other than the summary.
 - When your work leaves part of the problem for a follow-up issue, link the two and name the follow-up in the summary.
 
