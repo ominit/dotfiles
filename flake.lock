@@ -57,11 +57,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1796668538,
-        "narHash": "sha256-UsuMpdy6a7XPWt47Tv1xKWwIU3bK3Xic5rL+B/UL8Ls=",
+        "lastModified": 1796693028,
+        "narHash": "sha256-2D7y5hnjBKBEUDGWUl5xyBYWiUjc3jKOdxYG3BLGCp8=",
         "owner": "chaotic-cx",
         "repo": "nyx",
-        "rev": "f105b6696a4e351eaf8dc7397f1caa51dfae1b94",
+        "rev": "d6632e684e7ad8b090cbe2dc0b7e39acbf90e92a",
         "type": "github"
       },
       "original": {
@@ -376,11 +376,11 @@
         "systems": "systems_2"
       },
       "locked": {
-        "lastModified": 1796632994,
-        "narHash": "sha256-QD2pliGxqkxR3tnsKUY8uxaz2tU99DJZ9oBnXbijzFw=",
+        "lastModified": 1796689164,
+        "narHash": "sha256-x2hRuTniZ0uujeKRzDg4TPMDvwsAZZ+cOE2p5XF9Xqo=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "461dff56ddbc1b0bce660a80638014beabf05722",
+        "rev": "c120f9ea8c9f451d7d7f4c046453e59a01b9d7a7",
         "type": "github"
       },
       "original": {
@@ -802,11 +802,11 @@
         "treefmt-nix": "treefmt-nix"
       },
       "locked": {
-        "lastModified": 1796647530,
-        "narHash": "sha256-mIyIk5jc5eBjp6/DCOIXhlYXZXcwwqp+BGRHCh7jtH0=",
+        "lastModified": 1796679515,
+        "narHash": "sha256-85R8YrWkU/VjYczixpW7jgYU5el5ZhxcLv5h+e70LQI=",
         "owner": "ominit",
         "repo": "t3code-flake",
-        "rev": "edb4b62aae0bb0db7a36a202d80a882d7aac7fcb",
+        "rev": "bf57995a0deffb23e8c9ffe10add937c4fb76bd1",
         "type": "github"
       },
       "original": {
