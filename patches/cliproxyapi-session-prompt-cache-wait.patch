@@ -1,8 +1,8 @@
 diff --git a/internal/runtime/executor/claude_executor_execute.go b/internal/runtime/executor/claude_executor_execute.go
-index 9390136..fdbbe32 100644
+index 110a7b1..a6a08c7 100644
 --- a/internal/runtime/executor/claude_executor_execute.go
 +++ b/internal/runtime/executor/claude_executor_execute.go
-@@ -261,6 +261,7 @@ func (e *ClaudeExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
+@@ -276,6 +276,7 @@ func (e *ClaudeExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
  	}
  	extraBetas, _ = extractAndRemoveBetasDoc(doc)
  	bodyForUpstream := doc.Bytes()
@@ -11,10 +11,10 @@ index 9390136..fdbbe32 100644
  	bodyForTranslation := bodyForUpstream
  	advisorState.FilterUnknownIDsFromFinalBody(bodyForUpstream)
 diff --git a/internal/runtime/executor/claude_executor_stream.go b/internal/runtime/executor/claude_executor_stream.go
-index cb63d6d..17b6b63 100644
+index 864a813..3c3aca0 100644
 --- a/internal/runtime/executor/claude_executor_stream.go
 +++ b/internal/runtime/executor/claude_executor_stream.go
-@@ -255,6 +255,7 @@ func (e *ClaudeExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.A
+@@ -270,6 +270,7 @@ func (e *ClaudeExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.A
  	}
  	extraBetas, _ = extractAndRemoveBetasDoc(doc)
  	bodyForUpstream := doc.Bytes()
@@ -109,10 +109,10 @@ index 0000000..f1e8a61
 +	}
 +}
 diff --git a/sdk/cliproxy/auth/conductor_selection.go b/sdk/cliproxy/auth/conductor_selection.go
-index 6d539f3..f812f77 100644
+index e4ddf27..a9325bd 100644
 --- a/sdk/cliproxy/auth/conductor_selection.go
 +++ b/sdk/cliproxy/auth/conductor_selection.go
-@@ -2522,6 +2522,9 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
+@@ -2641,6 +2641,9 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
  	if len(candidates) > 0 {
  		available, selectorAuths, errAvailable = m.availableAuthsForSelector(ctx, selector, candidates, provider, model, now, schedulerAcross, opts.Headers)
  		if errAvailable != nil && !canInspectUnavailableAffinity {
@@ -122,7 +122,7 @@ index 6d539f3..f812f77 100644
  			m.mu.RUnlock()
  			m.warnLogAuthUnavailable(ctx, []string{provider}, model, opts, tried, errAvailable)
  			return nil, nil, errAvailable
-@@ -2575,8 +2578,10 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
+@@ -2702,8 +2705,10 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
  			m.mu.RUnlock()
  		}
  		transientAuthIDs := m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinitySnapshots, model, opts, now)
@@ -133,7 +133,7 @@ index 6d539f3..f812f77 100644
  		if accountingAuths != nil {
  			selectorCtx = context.WithValue(selectorCtx, weightedAccountingPoolKey{}, accountingAuths)
  		}
-@@ -3021,6 +3026,9 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
+@@ -3157,6 +3162,9 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
  	if len(candidates) > 0 {
  		available, selectorAuths, errAvailable = m.availableAuthsForSelector(ctx, selector, candidates, "mixed", model, now, schedulerAcross, opts.Headers)
  		if errAvailable != nil && !canInspectUnavailableAffinity {
@@ -143,7 +143,7 @@ index 6d539f3..f812f77 100644
  			m.mu.RUnlock()
  			m.warnLogAuthUnavailable(ctx, providers, model, opts, tried, errAvailable)
  			return nil, nil, "", errAvailable
-@@ -3074,8 +3082,10 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
+@@ -3218,8 +3226,10 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
  			m.mu.RUnlock()
  		}
  		transientAuthIDs := m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinitySnapshots, model, opts, now)
@@ -155,51 +155,52 @@ index 6d539f3..f812f77 100644
  			selectorCtx = context.WithValue(selectorCtx, weightedAccountingPoolKey{}, accountingAuths)
  		}
 diff --git a/sdk/cliproxy/auth/selector.go b/sdk/cliproxy/auth/selector.go
-index 805ee38..e62ec34 100644
+index 4226be8..8870b71 100644
 --- a/sdk/cliproxy/auth/selector.go
 +++ b/sdk/cliproxy/auth/selector.go
-@@ -1414,6 +1414,7 @@ type SessionAffinitySelector struct {
- 	subagentAffinity  bool
- 	rebindOnQuotaOnly bool
- 	rebindOnNever     bool
-+	warm              promptCacheWarmTracker
+@@ -1424,6 +1424,7 @@ type SessionAffinitySelector struct {
+ 	rebindOnQuotaOnly   bool
+ 	rebindOnNever       bool
+ 	rebindOnNeverModels atomic.Pointer[map[string]struct{}]
++	warm                promptCacheWarmTracker
  }
  
  const (
-@@ -1746,6 +1747,11 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
+@@ -1997,6 +1998,11 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
  				return s.pickWithAffinityReservation(ctx, provider, model, opts, available, auth, &reservation)
  			}
  		}
 +		if errWait := s.waitForWarmBoundAuth(ctx, cacheKey, cachedAuthID, provider, model, now); errWait != nil {
-+			bind(cachedAuthID, false)
++			bind(cachedAuthID, false, cachedCrossAccount, cachedProvider)
 +			entry.Infof("session-affinity: cache hit but bound auth rate limited, waiting to keep prompt cache | session=%s bound_auth=%s provider=%s model=%s", truncateSessionID(primaryID), cachedAuthID, provider, model)
 +			return nil, errWait
 +		}
- 		if s.rebindOnNever {
- 			bind(cachedAuthID, false)
+ 		if s.rebindNeverForModel(model) || (isAG && cachedCrossAccount && !aliasAffinityOnly && isAntigravityBindingProvider(cachedProvider)) {
+ 			bind(cachedAuthID, false, cachedCrossAccount, cachedProvider)
  			errBound := s.unavailableBoundAuthError(ctx, availabilityCandidates, model, opts, cachedAuthID, now)
-@@ -2370,12 +2376,21 @@ func (s *SessionAffinitySelector) OnResult(res Result) {
+@@ -3483,6 +3489,10 @@ func (s *SessionAffinitySelector) OnResult(res Result) {
  	}
  	if res.Success {
- 		s.cache.Touch(cacheKey, res.AuthID)
+ 		servedByBound := s.cache.Touch(cacheKey, res.AuthID)
 +		if ttl := promptCacheTTLFromMetadata(res.Options.Metadata); ttl > 0 {
 +			now := time.Now()
 +			s.warm.touch(cacheKey, res.AuthID, now.Add(ttl), now)
 +		}
- 		if fallbackKey != "" {
- 			s.cache.Touch(fallbackKey, res.AuthID)
- 		}
+ 		for idx, aliasKey := range aliasKeys {
+ 			touched := s.cache.Touch(aliasKey, res.AuthID)
+ 			if touched && idx < len(aliasIDs) {
+@@ -3526,6 +3536,11 @@ func (s *SessionAffinitySelector) OnResult(res Result) {
+ 	if explicitID != "" && canonicalSchedulingProvider(res.Provider) == "antigravity" && isCrossAccountFailoverMetadata(res.Options.Metadata) {
  		return
  	}
- 
 +	if statusCodeFromResult(res.Error) == http.StatusTooManyRequests {
 +		if _, warm := s.warm.warmUntil(cacheKey, res.AuthID, time.Now()); warm {
 +			return
 +		}
 +	}
  	s.cache.CompareAndDelete(cacheKey, res.AuthID)
- 	if fallbackKey != "" {
- 		s.cache.CompareAndDelete(fallbackKey, res.AuthID)
+ 	for _, aliasKey := range aliasKeys {
+ 		s.cache.CompareAndDelete(aliasKey, res.AuthID)
 diff --git a/sdk/cliproxy/auth/session_prompt_cache_wait.go b/sdk/cliproxy/auth/session_prompt_cache_wait.go
 new file mode 100644
 index 0000000..b673d70
@@ -602,7 +603,7 @@ index 0000000..676bf30
 +	}
 +}
 diff --git a/sdk/cliproxy/executor/types.go b/sdk/cliproxy/executor/types.go
-index 04cd2a6..3202452 100644
+index ece67a7..3e39b66 100644
 --- a/sdk/cliproxy/executor/types.go
 +++ b/sdk/cliproxy/executor/types.go
 @@ -96,6 +96,8 @@ const (
@@ -611,6 +612,6 @@ index 04cd2a6..3202452 100644
  	SessionAffinityModelMetadataKey = "session_affinity_model"
 +	// PromptCacheTTLMetadataKey records the longest prompt cache lifetime the executor sent upstream.
 +	PromptCacheTTLMetadataKey = "prompt_cache_ttl"
- )
- 
- // Request encapsulates the translated payload that will be sent to a provider executor.
+ 	// CrossAccountFailoverMetadataKey indicates that the current execution attempt failed over
+ 	// to a different credential than the session's previously bound or attempted auth.
+ 	CrossAccountFailoverMetadataKey = "cross_account_failover"
