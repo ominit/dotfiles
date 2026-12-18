@@ -1,52 +1,23 @@
-diff --git a/internal/runtime/executor/claude_executor_request.go b/internal/runtime/executor/claude_executor_request.go
-index 205e969..4885dc2 100644
---- a/internal/runtime/executor/claude_executor_request.go
-+++ b/internal/runtime/executor/claude_executor_request.go
-@@ -872,6 +872,26 @@ func (claudeEntitlementError) IsCredentialScoped() bool {
- type claudeRateLimitError struct {
- 	statusErr
- 	credentialScoped bool
-+	headers          http.Header
-+}
-+
-+func (e claudeRateLimitError) Headers() http.Header {
-+	return claudeRateLimitResponseHeaders(e.headers)
-+}
-+
-+func claudeRateLimitResponseHeaders(src http.Header) http.Header {
-+	var out http.Header
-+	for key, values := range src {
-+		canonical := http.CanonicalHeaderKey(key)
-+		if len(values) == 0 || (canonical != "Retry-After" && !strings.HasPrefix(strings.ToLower(canonical), "anthropic-ratelimit-unified-")) {
-+			continue
-+		}
-+		if out == nil {
-+			out = make(http.Header)
-+		}
-+		out[canonical] = append([]string(nil), values...)
-+	}
-+	return out
- }
+diff --git a/internal/runtime/executor/claude_executor_ratelimit_headers_test.go b/internal/runtime/executor/claude_executor_ratelimit_headers_test.go
+index 3000fdf..7377887 100644
+--- a/internal/runtime/executor/claude_executor_ratelimit_headers_test.go
++++ b/internal/runtime/executor/claude_executor_ratelimit_headers_test.go
+@@ -277,13 +277,6 @@ func TestClaudeMessagesRoute_Ordinary429PassthroughRatelimitHeaders(t *testing.T
+ 					t.Fatalf("Set-Cookie leaked to client: %q", got)
+ 				}
  
- func (e claudeRateLimitError) IsCredentialScoped() bool {
-@@ -904,13 +924,13 @@ func classifyClaudeUpstreamErrorWithCooling(statusCode int, headers http.Header,
- 	err := statusErr{code: statusCode, msg: string(body), retryAfter: retryAfter}
- 	if statusCode == http.StatusTooManyRequests {
- 		if !modelLevelCooling && helps.ClaudeHeadersIndicateUnifiedRateLimitRejection(headers) {
--			return claudeRateLimitError{statusErr: err, credentialScoped: true}
-+			return claudeRateLimitError{statusErr: err, credentialScoped: true, headers: claudeRateLimitResponseHeaders(headers)}
- 		}
- 		if claudeBodyIndicatesFastModeCredits(body) {
- 			return claudeEntitlementError{err}
- 		}
- 		// Ordinary model-level Claude 429 (not a unified 5h/7d rejection)
--		return claudeRateLimitError{statusErr: err, credentialScoped: false}
-+		return claudeRateLimitError{statusErr: err, credentialScoped: false, headers: claudeRateLimitResponseHeaders(headers)}
- 	}
- 	return err
- }
+-				if !passthrough {
+-					if got := recorder.Header().Get("Anthropic-Ratelimit-Unified-Status"); got != "" {
+-						t.Fatalf("passthrough=false leaked Anthropic-Ratelimit-Unified-Status = %q", got)
+-					}
+-					return
+-				}
+-
+ 				if got := recorder.Header().Get("Anthropic-Ratelimit-Unified-Status"); got != "rejected" {
+ 					t.Fatalf("Anthropic-Ratelimit-Unified-Status = %q, want rejected", got)
+ 				}
 diff --git a/sdk/api/handlers/claude/code_handlers.go b/sdk/api/handlers/claude/code_handlers.go
-index 82cb70d..c27f042 100644
+index 95bf763..4cdb143 100644
 --- a/sdk/api/handlers/claude/code_handlers.go
 +++ b/sdk/api/handlers/claude/code_handlers.go
 @@ -655,6 +655,25 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
@@ -76,10 +47,10 @@ index 82cb70d..c27f042 100644
  		for key, values := range msg.Addon {
  			if len(values) == 0 || handlers.IsCPAReservedResponseHeader(key) {
 diff --git a/sdk/api/handlers/claude/code_handlers_cooldown_test.go b/sdk/api/handlers/claude/code_handlers_cooldown_test.go
-index c293533..d0fb14a 100644
+index e53f019..1ef31ab 100644
 --- a/sdk/api/handlers/claude/code_handlers_cooldown_test.go
 +++ b/sdk/api/handlers/claude/code_handlers_cooldown_test.go
-@@ -292,13 +292,6 @@ func TestClaudeCooldownMessagesRoute_PassthroughUnifiedRateLimitHeaders(t *testi
+@@ -302,13 +302,6 @@ func TestClaudeCooldownMessagesRoute_PassthroughUnifiedRateLimitHeaders(t *testi
  					t.Fatalf("Retry-After = %q, want positive seconds", recorder.Header().Get("Retry-After"))
  				}
  
