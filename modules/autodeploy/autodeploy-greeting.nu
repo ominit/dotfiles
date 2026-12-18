@@ -13,7 +13,7 @@ if $nu.is-interactive {
       _ => null
     }
 
-    let resolve = {|path| try { $path | path expand } catch { null } }
+    let resolve = {|path| try { $path | path expand --strict } catch { null } }
     let staged = (do $resolve /nix/var/nix/profiles/system) != (do $resolve /run/current-system)
     let changed = [kernel initrd kernel-modules] | where {|part|
       (do $resolve $"/run/booted-system/($part)") != (do $resolve $"/run/current-system/($part)")
