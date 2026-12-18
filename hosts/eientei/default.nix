@@ -60,7 +60,7 @@
       enable = true;
       mode = "boot";
       desktopNotifications = true;
-      requireACPower = true;
+      batteryPowered = true;
     };
 
     programs.nix-ld = {

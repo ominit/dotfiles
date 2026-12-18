@@ -71,9 +71,14 @@ def check-runs [sha: string] {
   }
 }
 
-def build [hostname: string, sha: string] {
+def on-battery [] {
+  (do { ^systemd-ac-power } | complete).exit_code != 0
+}
+
+def build [hostname: string, sha: string, cache_only: bool] {
+  let flags = if $cache_only { [--max-jobs 0 --builders "" --option always-allow-substitutes true] } else { [] }
   let result = do {
-    ^nix build --no-link --print-out-paths $"github:($repository)/($sha)#nixosConfigurations.($hostname).config.system.build.toplevel"
+    ^nix build --no-link --print-out-paths ...$flags $"github:($repository)/($sha)#nixosConfigurations.($hostname).config.system.build.toplevel"
   } | complete
   print --stderr $result.stderr
   if $result.exit_code == 0 {
@@ -174,7 +179,12 @@ def main [settings: path] {
     return
   }
 
-  let built = build $config.hostname $head
+  let cache_only = $config.batteryPowered and (on-battery)
+  let built = build $config.hostname $head $cache_only
+  if $built.error? != null and $cache_only {
+    save-state $state_path $state {status: waiting, sha: $head, reason: "AC power to build"}
+    return
+  }
   if $built.error? != null {
     save-state $state_path $state {status: build-failed, sha: $head, reason: $built.error}
     return

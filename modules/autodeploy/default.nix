@@ -49,7 +49,7 @@
 
   settings = pkgs.writeText "autodeploy.json" (builtins.toJSON {
     inherit stateDir;
-    inherit (cfg) mode;
+    inherit (cfg) mode batteryPowered;
     hostname = config.networking.hostName;
     gates = commands cfg.gates;
     healthChecks = commands cfg.healthChecks;
@@ -81,10 +81,10 @@ in {
       description = "Send desktop notifications when a generation is staged or a deploy fails.";
     };
 
-    requireACPower = mkOption {
+    batteryPowered = mkOption {
       type = types.bool;
       default = false;
-      description = "Skip runs while on battery.";
+      description = "This machine runs on battery. While unplugged, it only deploys configurations it can fetch entirely from a binary cache, and anything that needs a build waits for AC power.";
     };
   };
 
@@ -128,7 +128,6 @@ in {
       after = ["network-online.target"];
       restartIfChanged = false;
       stopIfChanged = false;
-      unitConfig.ConditionACPower = mkIf cfg.requireACPower true;
       path = [config.nix.package pkgs.git pkgs.gnutar];
       serviceConfig = {
         Type = "oneshot";
