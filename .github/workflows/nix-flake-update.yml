@@ -47,8 +47,8 @@ jobs:
         uses: peter-evans/create-pull-request@v7
         with:
           title: Update flake lock (${{ steps.lane.outputs.lane }})
-          body: ${{ steps.lane.outputs.lane == 'weekly' && '@ominit' || '' }}
           commit-message: update flake lock (${{ steps.lane.outputs.lane }})
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           branch: flake-update-${{ steps.lane.outputs.lane }}
           delete-branch: true
           base: main
