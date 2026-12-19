@@ -63,15 +63,16 @@ in {
   };
 
   config = {
-    sops.secrets = concatMapAttrs (generator: spec:
-      mapAttrs' (file: fileCfg:
-        nameValuePair "${generator}/${file}" ({
-            sopsFile = ./../.. + "/${secretsFile}";
-            key = "generators/${generator}/${file}";
-          }
-          // fileCfg.sops))
-      (filterAttrs (_: fileCfg: fileCfg.secret) spec.files))
-    cfg;
+    sops.secrets =
+      concatMapAttrs (generator: spec:
+        mapAttrs' (file: fileCfg:
+          nameValuePair "${generator}/${file}" ({
+              sopsFile = ./../.. + "/${secretsFile}";
+              key = "generators/${generator}/${file}";
+            }
+            // fileCfg.sops))
+        (filterAttrs (_: fileCfg: fileCfg.secret) spec.files))
+      cfg;
 
     system.build.generators = pkgs.writeText "generators.json" (builtins.toJSON {
       inherit secretsFile publicDir;

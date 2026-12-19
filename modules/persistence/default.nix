@@ -244,29 +244,32 @@
       resetMode = "-";
     };
 
-  groupBindMounts = lib.concatMapAttrs (groupName: group:
-    builtins.listToAttrs (
-      (map (mkDirectoryMount groupName group) group.directories)
-      ++ (map (mkFileMount groupName group) group.files)
-    ))
-  cfg.groups;
+  groupBindMounts =
+    lib.concatMapAttrs (groupName: group:
+      builtins.listToAttrs (
+        (map (mkDirectoryMount groupName group) group.directories)
+        ++ (map (mkFileMount groupName group) group.files)
+      ))
+    cfg.groups;
 
-  directoryMounts = mapAttrs' (name: mount:
-    nameValuePair "directory-${name}" (mount
-      // {
-        kind = "directory";
-        sourceParent = builtins.dirOf mount.source;
-      }))
-  cfg.directories;
+  directoryMounts =
+    mapAttrs' (name: mount:
+      nameValuePair "directory-${name}" (mount
+        // {
+          kind = "directory";
+          sourceParent = builtins.dirOf mount.source;
+        }))
+    cfg.directories;
 
-  fileMounts = mapAttrs' (name: mount:
-    nameValuePair "file-${name}" (mount
-      // {
-        kind = "file";
-        sourceParent = builtins.dirOf mount.source;
-        targetParent = builtins.dirOf mount.target;
-      }))
-  cfg.files;
+  fileMounts =
+    mapAttrs' (name: mount:
+      nameValuePair "file-${name}" (mount
+        // {
+          kind = "file";
+          sourceParent = builtins.dirOf mount.source;
+          targetParent = builtins.dirOf mount.target;
+        }))
+    cfg.files;
 
   mounts = directoryMounts // fileMounts // groupBindMounts;
 
