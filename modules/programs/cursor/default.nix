@@ -47,8 +47,8 @@
     done
     cd $dir/cursors
     ${lib.concatStrings (lib.mapAttrsToList (src: links:
-      lib.concatMapStrings (link: "ln -s ${src} ${link}\n") links)
-    aliases)}
+        lib.concatMapStrings (link: "ln -s ${src} ${link}\n") links)
+      aliases)}
     printf '[Icon Theme]\nName=${name}\n' > $dir/index.theme
   '';
 in {

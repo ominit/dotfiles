@@ -28,28 +28,29 @@
   sharedSkillsDir = ".agents/skills";
   skillFiles = dir: names:
     lib.listToAttrs (map (name:
-      nameValuePair "${dir}/${name}" {
-        source = skills.${name};
-        clobber = true;
-      })
-    names);
+        nameValuePair "${dir}/${name}" {
+          source = skills.${name};
+          clobber = true;
+        })
+      names);
 
   enabled = lib.filterAttrs (name: _: cfg.${name}.enable) harnesses;
   ownSkills = name: harness:
     if harness.readsSharedSkills or false
     then lib.subtractLists cfg.skills cfg.${name}.skills
     else lib.unique (cfg.skills ++ cfg.${name}.skills);
-  enabledHarnesses = lib.mapAttrsToList (name: harness:
-    harness.configure (cfg.${name}
-      // {
-        inherit name;
-        mcpServers = lib.getAttrs cfg.${name}.mcpServers mcpServers;
+  enabledHarnesses =
+    lib.mapAttrsToList (name: harness:
+      harness.configure (cfg.${name}
+        // {
+          inherit name;
+          mcpServers = lib.getAttrs cfg.${name}.mcpServers mcpServers;
+        })
+      // lib.optionalAttrs (harness ? skillsDir) {
+        skillFiles = skillFiles harness.skillsDir (ownSkills name harness);
+        skillTmpfiles = ["d %h/${harness.skillsDir} 0700 - - -"];
       })
-    // lib.optionalAttrs (harness ? skillsDir) {
-      skillFiles = skillFiles harness.skillsDir (ownSkills name harness);
-      skillTmpfiles = ["d %h/${harness.skillsDir} 0700 - - -"];
-    })
-  enabled;
+    enabled;
   sharedSkillsUsed = lib.any (harness: harness.readsSharedSkills or false) (lib.attrValues enabled);
 in {
   options.modules.programs.agents =

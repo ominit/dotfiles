@@ -12,19 +12,20 @@
     json = pkgs.formats.json {};
     settings =
       lib.recursiveUpdate (lib.optionalAttrs (cfg.mcpServers != {}) {
-        mcp = lib.mapAttrs (_: server:
-          if server ? url
-          then {
-            type = "remote";
-            inherit (server) url;
-          }
-          else
-            {
-              type = "local";
-              command = [server.command] ++ (server.args or []);
+        mcp =
+          lib.mapAttrs (_: server:
+            if server ? url
+            then {
+              type = "remote";
+              inherit (server) url;
             }
-            // lib.optionalAttrs (server ? env) {environment = server.env;})
-        cfg.mcpServers;
+            else
+              {
+                type = "local";
+                command = [server.command] ++ (server.args or []);
+              }
+              // lib.optionalAttrs (server ? env) {environment = server.env;})
+          cfg.mcpServers;
       })
       cfg.settings;
     config = json.generate "opencode.json" settings;
