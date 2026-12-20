@@ -1,0 +1,316 @@
+diff --git a/nixbot/build_run.py b/nixbot/build_run.py
+index 37b17c2..d02e394 100644
+--- a/nixbot/build_run.py
++++ b/nixbot/build_run.py
+@@ -795,6 +795,8 @@ class _OrchestratorExecutor:
+         mirror = asyncio.create_task(
+             _set_on_first(attr_cancel, self.cancel_event, self.fail_fast)
+         )
++        identity = identity_from_event(self.event, "build", self.build_record.id_)
++        store = self.o.config.store_for(self.event.repo.name)
+         try:
+             async with self.o.open_log(self.build_record.id_, job.attr) as writer:
+                 outcome = await self.o.executor.build_attribute(
+@@ -805,13 +807,14 @@ class _OrchestratorExecutor:
+                     attr_cancel,
+                     on_start=mark_building,
+                     on_built=on_built if self.o.uploaders else None,
+-                    identity=identity_from_event(
+-                        self.event, "build", self.build_record.id_
+-                    ),
+-                    store=self.o.config.store_for(self.event.repo.name),
++                    identity=identity,
++                    store=store,
+                     priority=build_priority(self.event),
+                 )
+                 if outcome == BuildOutcome.success:
++                    job.outputs = await self.o.executor.resolve_outputs(
++                        job, identity=identity, store=store
++                    )
+                     outcome = await self._after_success(job, writer)
+         finally:
+             mirror.cancel()
+diff --git a/nixbot/executor.py b/nixbot/executor.py
+index c76aefc..6f7ff6c 100644
+--- a/nixbot/executor.py
++++ b/nixbot/executor.py
+@@ -854,6 +854,42 @@ async def _pump_output(
+         await log_writer.write(line)
+ 
+ 
++RESOLVE_OUTPUTS_TIMEOUT = 5 * 60
++
++
++def resolve_outputs_command(
++    job: NixEvalJobSuccess, store: BuildStoreConfig | None
++) -> list[str]:
++    return [
++        "nix",
++        "build",
++        "--option",
++        "extra-experimental-features",
++        "nix-command",
++        # Only reads what the build just realised, so a missing output
++        # can't turn into a hidden rebuild or substitution.
++        "--max-jobs",
++        "0",
++        "--option",
++        "builders",
++        "",
++        "--option",
++        "substitute",
++        "false",
++        "--json",
++        *(["--store", store.url, "--eval-store", "auto"] if store else ["--no-link"]),
++        f"{job.drv_path}^*",
++    ]
++
++
++def parse_build_outputs(stdout: str, drv_path: str) -> dict[str, str]:
++    for entry in json.loads(stdout):
++        if entry.get("drvPath") == drv_path:
++            outputs = entry.get("outputs") or {}
++            return {name: path for name, path in outputs.items() if path}
++    return {}
++
++
+ class NixBuildExecutor:
+     """Builds attributes through the fair global queue."""
+ 
+@@ -924,6 +960,48 @@ class NixBuildExecutor:
+         finally:
+             self.queue.release()
+ 
++    async def resolve_outputs(
++        self,
++        job: NixEvalJobSuccess,
++        identity: EffectIdentity | None = None,
++        store: BuildStoreConfig | None = None,
++    ) -> dict[str, str | None]:
++        if job.build_dependencies_only or all(job.outputs.values()):
++            return job.outputs
++        store = store if store is not None else self.settings.store
++        log_extra = {"attr": job.attr, "drv_path": job.drv_path}
++        async with self._store_env(identity, store) as env:
++            group = await ProcessGroup.start(
++                resolve_outputs_command(job, store),
++                env=env,
++                stdin=asyncio.subprocess.DEVNULL,
++                stdout=asyncio.subprocess.PIPE,
++                stderr=asyncio.subprocess.PIPE,
++            )
++            try:
++                stdout, stderr = await asyncio.wait_for(
++                    group.proc.communicate(), timeout=RESOLVE_OUTPUTS_TIMEOUT
++                )
++            except TimeoutError:
++                await group.reap()
++                logger.warning("resolving outputs timed out", extra=log_extra)
++                return job.outputs
++            except asyncio.CancelledError:
++                await group.reap()
++                raise
++        if group.proc.returncode != 0:
++            logger.warning(
++                "resolving outputs failed",
++                extra={**log_extra, "stderr": stderr.decode(errors="replace")[-2000:]},
++            )
++            return job.outputs
++        try:
++            resolved = parse_build_outputs(stdout.decode(), job.drv_path)
++        except ValueError:
++            logger.warning("unparseable nix build --json output", extra=log_extra)
++            return job.outputs
++        return {name: path or resolved.get(name) for name, path in job.outputs.items()}
++
+     async def _run_with_retries(  # noqa: PLR0913
+         self,
+         job: NixEvalJobSuccess,
+diff --git a/nixbot/orchestrator.py b/nixbot/orchestrator.py
+index b1f84b3..113df42 100644
+--- a/nixbot/orchestrator.py
++++ b/nixbot/orchestrator.py
+@@ -122,6 +122,13 @@ class AttributeExecutor(Protocol):
+         priority: int = 0,
+     ) -> BuildOutcome: ...
+ 
++    async def resolve_outputs(
++        self,
++        job: NixEvalJobSuccess,
++        identity: EffectIdentity | None = None,
++        store: BuildStoreConfig | None = None,
++    ) -> dict[str, str | None]: ...
++
+ 
+ @dataclass
+ class Orchestrator:
+diff --git a/nixbot/tests/test_executor.py b/nixbot/tests/test_executor.py
+index 4d9fe5f..4464911 100644
+--- a/nixbot/tests/test_executor.py
++++ b/nixbot/tests/test_executor.py
+@@ -35,6 +35,7 @@ from nixbot.executor import (
+     iter_lines,
+     read_log,
+     render_log_event,
++    resolve_outputs_command,
+     retry_reason,
+ )
+ from nixbot.logstore import LogContainerReader
+@@ -45,6 +46,8 @@ from .test_workload_identity import decode, make_issuer, push_identity
+ if TYPE_CHECKING:
+     from pathlib import Path
+ 
++    from nixbot.models import NixEvalJobSuccess
++
+ 
+ # --- FairScheduler ---------------------------------------------------------
+ 
+@@ -441,6 +444,82 @@ async def test_executor_failure(tmp_path: Path, fake_nix: Path) -> None:
+     assert b"builder failed" in log
+ 
+ 
++def test_resolve_outputs_command_never_builds(tmp_path: Path) -> None:
++    cmd = resolve_outputs_command(mk_job(), None)
++    assert cmd[cmd.index("--max-jobs") + 1] == "0"
++    assert cmd[cmd.index("builders") + 1] == ""
++    assert cmd[cmd.index("substitute") + 1] == "false"
++    assert "--no-link" in cmd
++    assert cmd[-1] == "/nix/store/foo.drv^*"
++    remote = resolve_outputs_command(mk_job(), BuildStoreConfig(url="ssh-ng://hub"))
++    assert remote[remote.index("--store") + 1] == "ssh-ng://hub"
++    assert "--no-link" not in remote
++
++
++@pytest.fixture
++def json_nix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
++    bindir = tmp_path / "jsonbin"
++    bindir.mkdir()
++    script = bindir / "nix"
++    script.write_text(
++        f"""#!/bin/sh
++echo "$@" > {tmp_path}/args
++echo "warning: noise on stderr" >&2
++cat {tmp_path}/stdout
++exit "$(cat {tmp_path}/rc 2>/dev/null || echo 0)"
++"""
++    )
++    script.chmod(script.stat().st_mode | stat.S_IEXEC)
++    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
++    return tmp_path / "stdout"
++
++
++def deferred_job() -> NixEvalJobSuccess:
++    job = mk_job()
++    job.outputs = {"out": None, "dev": "/nix/store/foo-dev"}
++    return job
++
++
++async def test_resolve_outputs_fills_unknown_paths(
++    tmp_path: Path, json_nix: Path
++) -> None:
++    json_nix.write_text(
++        '[{"drvPath":"/nix/store/foo.drv",'
++        '"outputs":{"out":"/nix/store/foo-out","dev":"/nix/store/foo-dev"}}]\n'
++    )
++    executor = NixBuildExecutor(FairScheduler(1), BuildSettings(log_dir=tmp_path))
++    outputs = await executor.resolve_outputs(deferred_job())
++    assert outputs == {"out": "/nix/store/foo-out", "dev": "/nix/store/foo-dev"}
++
++
++async def test_resolve_outputs_skips_known_paths(
++    tmp_path: Path, json_nix: Path
++) -> None:
++    executor = NixBuildExecutor(FairScheduler(1), BuildSettings(log_dir=tmp_path))
++    job = mk_job()
++    assert await executor.resolve_outputs(job) == job.outputs
++    assert not (tmp_path / "args").exists()
++
++
++async def test_resolve_outputs_keeps_unknown_paths_when_nix_fails(
++    tmp_path: Path, json_nix: Path
++) -> None:
++    json_nix.write_text("")
++    (tmp_path / "rc").write_text("1")
++    executor = NixBuildExecutor(FairScheduler(1), BuildSettings(log_dir=tmp_path))
++    job = deferred_job()
++    assert await executor.resolve_outputs(job) == job.outputs
++
++
++async def test_resolve_outputs_keeps_unknown_paths_on_garbage(
++    tmp_path: Path, json_nix: Path
++) -> None:
++    json_nix.write_text("not json\n")
++    executor = NixBuildExecutor(FairScheduler(1), BuildSettings(log_dir=tmp_path))
++    job = deferred_job()
++    assert await executor.resolve_outputs(job) == job.outputs
++
++
+ async def test_executor_transient_retry_succeeds(
+     tmp_path: Path, fake_nix: Path
+ ) -> None:
+diff --git a/nixbot/tests/test_orchestrator.py b/nixbot/tests/test_orchestrator.py
+index 6f5197c..bcdb553 100644
+--- a/nixbot/tests/test_orchestrator.py
++++ b/nixbot/tests/test_orchestrator.py
+@@ -116,6 +116,7 @@ class FakeExecutor:
+     # The build store each attribute was handed, for per-repo routing.
+     stores: list[BuildStoreConfig | None] = field(default_factory=list)
+     priorities: list[int] = field(default_factory=list)
++    resolved: dict[str, dict[str, str]] = field(default_factory=dict)
+     # When set, builds wait on this gate (for in-flight tests).
+     gate: asyncio.Event | None = None
+     started: asyncio.Event = field(default_factory=asyncio.Event)
+@@ -144,6 +145,15 @@ class FakeExecutor:
+         await log_writer.write(b"fake build output\n")
+         return self.outcomes.get(job.attr, BuildOutcome.success)
+ 
++    async def resolve_outputs(
++        self,
++        job: NixEvalJobSuccess,
++        identity: EffectIdentity | None = None,
++        store: BuildStoreConfig | None = None,
++    ) -> dict[str, str | None]:
++        resolved = self.resolved.get(job.attr, {})
++        return {name: path or resolved.get(name) for name, path in job.outputs.items()}
++
+ 
+ @dataclass
+ class RecordingReporter:
+@@ -2940,6 +2950,37 @@ async def test_post_process_paths_are_forge_scoped(
+     assert "github" in output_calls[0]
+ 
+ 
++async def test_outputs_unknown_at_eval_are_resolved_after_build(
++    make_env: EnvFactory, upstream: Path, pool: asyncpg.Pool
++) -> None:
++    add_commit(upstream, "deferred")
++    job = mk_job("a")
++    job.outputs = {"out": None}
++    orchestrator, _, project = await make_env(
++        FakeEvalRunner([job]),
++        FakeExecutor(resolved={"a": {"out": "/nix/store/a-resolved"}}),
++        name="deferred",
++    )
++    registered: list[tuple[str, str]] = []
++
++    async def capture_gcroot(gcroots_dir: Path, proj: str, attr: str, out: str) -> None:
++        registered.append((attr, out))
++
++    orchestrator.register_gcroot = capture_gcroot
++    build = await orchestrator.handle_change_event(
++        ChangeEvent(
++            repo=project, branch="main", commit_sha=git(upstream, "rev-parse", "HEAD")
++        )
++    )
++    assert build is not None
++    assert registered == [("a", "/nix/store/a-resolved")]
++    outputs = await pool.fetchval(
++        "SELECT outputs FROM build_attributes WHERE build_id = $1 AND attr = 'a'",
++        build.id_,
++    )
++    assert json.loads(outputs) == {"out": "/nix/store/a-resolved"}
++
++
+ def _seed_roots(orchestrator: Orchestrator, project: RepoInfo) -> Path:
+     root_dir = orchestrator.config.gcroots_dir / gcroot_project(project.key, "main")
+     root_dir.mkdir(parents=True)

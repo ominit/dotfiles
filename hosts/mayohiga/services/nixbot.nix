@@ -55,6 +55,7 @@
                 ../../../patches/nixbot-merge-queue-takeover.patch
                 ../../../patches/nixbot-prune-gcroots.patch
                 ../../../patches/nixbot-refresh-gcroots.patch
+                ../../../patches/nixbot-resolve-deferred-outputs.patch
               ];
             # Races its upload worker and fails about half the time.
             disabledTests = (old.disabledTests or []) ++ ["test_intermediates_batch_with_final_and_drop_invalid"];
