@@ -81,6 +81,8 @@
       inputs.flake-parts.follows = "flake-parts";
     };
 
+    kraai.url = "github:kraai-io/kraai";
+
     llm-agents.url = "github:numtide/llm-agents.nix";
 
     nixbot = {

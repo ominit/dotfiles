@@ -20,7 +20,6 @@
         specialArgs = {
           inherit lib;
           inherit inputs inputs' self self';
-          inherit system;
         };
 
         modules =

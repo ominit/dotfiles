@@ -3,13 +3,12 @@
   lib,
   config,
   inputs,
-  system,
   ...
 }: let
   inherit (lib) types mkIf mkEnableOption mkOption mkPackageOption mkMerge;
 
   pkg = "nushell";
-  cade = inputs.cade.packages.${system}.default;
+  cade = inputs.cade.packages.${pkgs.stdenv.hostPlatform.system}.default;
 in {
   config = mkIf config.modules.programs."${pkg}".enable {
     environment.shells = [config.modules.programs."${pkg}".package];

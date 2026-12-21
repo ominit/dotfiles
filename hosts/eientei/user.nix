@@ -2,11 +2,10 @@
   inputs,
   pkgs,
   config,
-  system,
   ...
 }: let
   packages = import ./packages.nix {
-    inherit inputs pkgs system;
+    inherit inputs pkgs;
   };
 in {
   users.users.ominit = {

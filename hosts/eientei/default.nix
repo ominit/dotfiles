@@ -1,6 +1,5 @@
 {
   inputs,
-  system,
   pkgs,
   ...
 }: {
@@ -46,10 +45,10 @@
       vicinae.enable = true;
       cursor.enable = true;
       noctalia.enable = true;
-      noctalia.package = inputs.noctalia.packages.${system}.default;
+      noctalia.package = inputs.noctalia.packages.${pkgs.stdenv.hostPlatform.system}.default;
       luciole = {
         enable = true;
-        package = inputs.luciole.packages.${system}.default;
+        package = inputs.luciole.packages.${pkgs.stdenv.hostPlatform.system}.default;
       };
       jujutsu.enable = true;
       watt.enable = true;

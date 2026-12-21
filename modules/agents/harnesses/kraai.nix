@@ -1,10 +1,9 @@
 {
+  inputs,
   lib,
   pkgs,
 }: {
-  package = pkgs.writeShellScriptBin "kraai" ''
-    exec ${lib.getExe pkgs.nix} run github:kraai-io/kraai -- "$@"
-  '';
+  package = inputs.kraai.packages.${pkgs.stdenv.hostPlatform.system}.kraai;
   settingsType = (pkgs.formats.toml {}).type;
   readsSharedSkills = true;
 

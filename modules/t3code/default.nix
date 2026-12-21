@@ -3,7 +3,6 @@
   inputs,
   lib,
   pkgs,
-  system,
   ...
 }: let
   inherit (lib) mkEnableOption mkIf mkOption types;
@@ -25,7 +24,7 @@ in {
   config = mkIf cfg.enable {
     services.t3code = {
       enable = true;
-      package = inputs.t3code.packages.${system}.t3code-nightly;
+      package = inputs.t3code.packages.${pkgs.stdenv.hostPlatform.system}.t3code-nightly;
       user = user.name;
       inherit (user) group;
       createUser = false;

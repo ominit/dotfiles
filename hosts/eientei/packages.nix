@@ -1,16 +1,15 @@
 {
   pkgs,
   inputs,
-  system,
   ...
 }:
 with pkgs; [
   nix-output-monitor
   anki
   fastfetch
-  inputs.helium.packages.${system}.helium
-  inputs.zen-browser.packages.${system}.beta
-  inputs.t3code.packages.${system}.t3code-nightly
+  inputs.helium.packages.${pkgs.stdenv.hostPlatform.system}.helium
+  inputs.zen-browser.packages.${pkgs.stdenv.hostPlatform.system}.beta
+  inputs.t3code.packages.${pkgs.stdenv.hostPlatform.system}.t3code-nightly
   zed-editor
   libreoffice
   slack

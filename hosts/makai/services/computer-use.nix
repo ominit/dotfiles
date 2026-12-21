@@ -3,7 +3,6 @@
   inputs,
   lib,
   pkgs,
-  system,
   ...
 }: let
   sessionTarget = "sway-session.target";
@@ -13,7 +12,7 @@
     after = [sessionTarget];
   };
   heliumAgent = lib.concatStringsSep " " [
-    (lib.getExe inputs.helium.packages.${system}.helium)
+    (lib.getExe inputs.helium.packages.${pkgs.stdenv.hostPlatform.system}.helium)
     "--user-data-dir=${config.users.users.ominit.home}/.local/share/helium-agent"
     "--remote-debugging-port=9222"
     "--force-renderer-accessibility"
@@ -32,7 +31,7 @@ in {
   config = {
     services.cua-driver = {
       enable = true;
-      package = inputs.cua.packages.${system}.cua-driver.overrideAttrs (old: {
+      package = inputs.cua.packages.${pkgs.stdenv.hostPlatform.system}.cua-driver.overrideAttrs (old: {
         buildInputs = (old.buildInputs or []) ++ [pkgs.zstd];
         patches =
           (old.patches or [])
