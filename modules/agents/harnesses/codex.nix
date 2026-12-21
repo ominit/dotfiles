@@ -3,8 +3,9 @@
   inputs,
   lib,
   pkgs,
-}: {
-  package = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.codex;
+}: let
+  codex = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.codex;
+in {
   settingsType = (pkgs.formats.toml {}).type;
   skillsDir = ".codex/skills";
   readsSharedSkills = true;
@@ -49,14 +50,14 @@
     flags = configFlags [] settings;
     package =
       if flags == []
-      then cfg.package
+      then codex
       else
         pkgs.writeShellScriptBin "codex" ''
           if [ "''${1-}" = "app-server" ]; then
             shift
-            exec ${lib.getExe cfg.package} app-server ${lib.escapeShellArgs flags} "$@"
+            exec ${lib.getExe codex} app-server ${lib.escapeShellArgs flags} "$@"
           fi
-          exec ${lib.getExe cfg.package} ${lib.escapeShellArgs flags} "$@"
+          exec ${lib.getExe codex} ${lib.escapeShellArgs flags} "$@"
         '';
   in {
     inherit package;

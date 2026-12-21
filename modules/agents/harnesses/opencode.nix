@@ -2,8 +2,9 @@
   lib,
   multiverse,
   pkgs,
-}: {
-  package = multiverse.latest.opencode;
+}: let
+  opencode = multiverse.latest.opencode;
+in {
   settingsType = (pkgs.formats.json {}).type;
   skillsDir = ".config/opencode/skills";
   readsSharedSkills = true;
@@ -31,11 +32,11 @@
     config = json.generate "opencode.json" settings;
     package =
       if settings == {}
-      then cfg.package
+      then opencode
       else
         pkgs.writeShellScriptBin "opencode" ''
           export OPENCODE_CONFIG=${config}
-          exec ${lib.getExe cfg.package} "$@"
+          exec ${lib.getExe opencode} "$@"
         '';
   in {
     inherit package;

@@ -3,8 +3,9 @@
   inputs,
   lib,
   pkgs,
-}: {
-  package = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
+}: let
+  claude-code = inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.claude-code;
+in {
   settingsType = (pkgs.formats.json {}).type;
   skillsDir = ".claude/skills";
 
@@ -44,10 +45,10 @@
     flags = lib.optionals (cfg.mcpServers != {}) ["--mcp-config" "${mcpConfig}"];
     package =
       if flags == []
-      then cfg.package
+      then claude-code
       else
         pkgs.writeShellScriptBin "claude" ''
-          exec ${lib.getExe cfg.package} ${lib.escapeShellArgs flags} "$@"
+          exec ${lib.getExe claude-code} ${lib.escapeShellArgs flags} "$@"
         '';
   in {
     inherit package;

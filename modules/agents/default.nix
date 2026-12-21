@@ -58,12 +58,6 @@ in {
       {
         enable = mkEnableOption name;
 
-        package = mkOption {
-          type = types.package;
-          default = harness.package;
-          description = "Package to install for ${name}.";
-        };
-
         agentFiles = mkOption {
           type = types.listOf types.path;
           default = [];
@@ -112,7 +106,7 @@ in {
           };
       }
       (lib.mkIf (enabledHarnesses != []) {
-        users.users.ominit.packages = map (harness: harness.package) enabledHarnesses;
+        users.users.ominit.packages = lib.concatMap (harness: [harness.package] ++ harness.extraPackages or []) enabledHarnesses;
         hjem.users.ominit.files = lib.mkMerge (
           map (harness: harness.files // harness.skillFiles or {}) enabledHarnesses
           ++ lib.optional sharedSkillsUsed (skillFiles sharedSkillsDir cfg.skills)
