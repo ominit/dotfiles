@@ -1,0 +1,471 @@
+diff --git a/internal/config/config_types.go b/internal/config/config_types.go
+index 4e5e7e6..36c8791 100644
+--- a/internal/config/config_types.go
++++ b/internal/config/config_types.go
+@@ -124,7 +124,7 @@ type ClaudeConfig struct {
+ 	// catalog. Default false keeps the translation that predates tool_search support.
+ 	ToolSearch bool `yaml:"tool-search" json:"tool-search"`
+ 	// ServerSideFallback opts cloaked Claude requests into Anthropic server-side
+-	// refusal fallback injection (claude-opus-5-5 -> claude-opus-4-8 and
++	// refusal fallback injection (claude-opus-5-5/5-6 -> claude-opus-4-8 and
+ 	// claude-fable-5-1 -> claude-opus-5) when the request body does not already
+ 	// specify fallbacks. Default false leaves cross-model fallbacks omitted unless
+ 	// explicitly configured by the caller or payload rules.
+diff --git a/internal/runtime/executor/claude_executor_cloaking.go b/internal/runtime/executor/claude_executor_cloaking.go
+index dfe4ced..4119599 100644
+--- a/internal/runtime/executor/claude_executor_cloaking.go
++++ b/internal/runtime/executor/claude_executor_cloaking.go
+@@ -2580,7 +2580,7 @@ func reconcileClaudeCodeFableModelAfterPayloadDoc(
+ 		switch {
+ 		case isClaudeFable51Model(currentModel):
+ 			wantFallback = "claude-opus-5"
+-		case isClaudeOpus55Model(currentModel):
++		case isClaudeOpus55Model(currentModel) || isClaudeOpus56Model(currentModel):
+ 			wantFallback = "claude-opus-4-8"
+ 		}
+ 		if doc.Get("fallbacks.0.model").String() != wantFallback {
+@@ -2646,7 +2646,7 @@ func reconcileClaudeCodeFableModelAfterPayloadDoc(
+ 		return changed
+ 	}
+ 
+-	if isClaudeOpus55Model(currentModel) && !doc.Get("fallbacks").Exists() && !payloadTouchedFallbacks {
++	if (isClaudeOpus55Model(currentModel) || isClaudeOpus56Model(currentModel)) && !doc.Get("fallbacks").Exists() && !payloadTouchedFallbacks {
+ 		_ = doc.SetRawBytes("fallbacks", []byte(`[{"model":"claude-opus-4-8"}]`))
+ 		changed = true
+ 	}
+@@ -3656,7 +3656,7 @@ func applyCloakingInternalDoc(
+ 	// enabled via upstream.claude.server-side-fallback.
+ 	if settings.serverSideFallback && !isProbeOrHelper && !doc.Get("fallbacks").Exists() {
+ 		model := strings.ToLower(strings.TrimSpace(doc.Get("model").String()))
+-		if isClaudeOpus55Model(model) {
++		if isClaudeOpus55Model(model) || isClaudeOpus56Model(model) {
+ 			_ = doc.SetRawBytes("fallbacks", []byte(`[{"model":"claude-opus-4-8"}]`))
+ 		} else if isClaudeFable51Model(model) {
+ 			_ = doc.SetRawBytes("fallbacks", []byte(`[{"model":"claude-opus-5"}]`))
+diff --git a/internal/runtime/executor/claude_executor_request.go b/internal/runtime/executor/claude_executor_request.go
+index 134d5c8..e1ee203 100644
+--- a/internal/runtime/executor/claude_executor_request.go
++++ b/internal/runtime/executor/claude_executor_request.go
+@@ -334,9 +334,19 @@ func isClaudeSonnet55Model(model string) bool {
+ 	return model == "claude-sonnet-5-5" || strings.HasPrefix(model, "claude-sonnet-5-5-") || strings.HasPrefix(model, "claude-sonnet-5-5[")
+ }
+ 
++func isClaudeOpus56Model(model string) bool {
++	model = claudeCanonicalModel(model)
++	return model == "claude-opus-5-6" || strings.HasPrefix(model, "claude-opus-5-6-") || strings.HasPrefix(model, "claude-opus-5-6[")
++}
++
++func isClaudeSonnet56Model(model string) bool {
++	model = claudeCanonicalModel(model)
++	return model == "claude-sonnet-5-6" || strings.HasPrefix(model, "claude-sonnet-5-6-") || strings.HasPrefix(model, "claude-sonnet-5-6[")
++}
++
+ func isClaudeSonnet5Model(model string) bool {
+ 	model = claudeCanonicalModel(model)
+-	if isClaudeSonnet55Model(model) {
++	if isClaudeSonnet55Model(model) || isClaudeSonnet56Model(model) {
+ 		return false
+ 	}
+ 	return model == "claude-sonnet-5" || strings.HasPrefix(model, "claude-sonnet-5-") || strings.HasPrefix(model, "claude-sonnet-5[")
+@@ -370,19 +380,20 @@ func isClaudeFable51OnlyModel(model string) bool {
+ // prefix fails binding validation unless the request opts into dropping them.
+ // See https://platform.claude.com/docs/en/build-with-claude/preserved-thinking
+ func isClaudePreservedThinkingModel(model string) bool {
+-	return isClaudeOpus55Model(model) || isClaudeSonnet55Model(model) || isClaudeHaiku55Model(model) || isClaudeFable51OnlyModel(model) || isClaudeFable52Model(model)
++	return isClaudeOpus55Model(model) || isClaudeSonnet55Model(model) || isClaudeOpus56Model(model) || isClaudeSonnet56Model(model) || isClaudeHaiku55Model(model) || isClaudeFable51OnlyModel(model) || isClaudeFable52Model(model)
+ }
+ 
+ // claudeThinkingTypeAcceptsBlockBinding reports whether the body's thinking
+-// mode may carry block_binding on this model. Haiku 5.5 and Sonnet 5.5 accept
+-// it only with adaptive thinking (disabled/between_tools return 400); the
+-// other preserved-thinking models also accept manual enabled thinking.
++// mode may carry block_binding on this model. Haiku 5.5, Sonnet 5.5, and
++// Opus 5.6 and Sonnet 5.6 accept it only with adaptive thinking (disabled,
++// between_tools, and enabled return 400); the other preserved-thinking models
++// also accept manual enabled thinking.
+ func claudeThinkingTypeAcceptsBlockBinding(model, thinkingType string) bool {
+ 	switch strings.ToLower(strings.TrimSpace(thinkingType)) {
+ 	case "adaptive":
+ 		return true
+ 	case "enabled":
+-		return !isClaudeHaiku55Model(model) && !isClaudeSonnet55Model(model)
++		return !isClaudeHaiku55Model(model) && !isClaudeSonnet55Model(model) && !isClaudeOpus56Model(model) && !isClaudeSonnet56Model(model)
+ 	default:
+ 		return false
+ 	}
+@@ -469,8 +480,8 @@ func applyClaudePreservedThinkingBindingDoc(doc *ojson.Doc) bool {
+ // thinking.display=updates unless the caller already chose a display mode.
+ // Claude Code 2.1.321 added Fable 5.2 and Haiku 5.5.
+ func claudeModelUsesProgressDisplay(model string) bool {
+-	return isClaudeOpus55Model(model) || isClaudeFable51Model(model) || isClaudeFable52Model(model) ||
+-		isClaudeSonnet5Model(model) || isClaudeSonnet55Model(model) || isClaudeHaiku55Model(model)
++	return isClaudeOpus55Model(model) || isClaudeOpus56Model(model) || isClaudeFable51Model(model) || isClaudeFable52Model(model) ||
++		isClaudeSonnet5Model(model) || isClaudeSonnet55Model(model) || isClaudeSonnet56Model(model) || isClaudeHaiku55Model(model)
+ }
+ 
+ func isClaudeFable52Model(model string) bool {
+@@ -514,9 +525,11 @@ func applyClaudeCloakThinkingDisplayDoc(doc *ojson.Doc, callerOwned bool) bool {
+ 
+ func claudeModelHasPerTurnEffort(model string) bool {
+ 	return isClaudeOpus55Model(model) ||
++		isClaudeOpus56Model(model) ||
+ 		strings.HasPrefix(claudeCanonicalModel(model), "claude-fable-5-1") ||
+ 		isClaudeFable52Model(model) ||
+ 		isClaudeSonnet55Model(model) ||
++		isClaudeSonnet56Model(model) ||
+ 		isClaudeHaiku55Model(model)
+ }
+ 
+diff --git a/internal/runtime/executor/claude_executor_test.go b/internal/runtime/executor/claude_executor_test.go
+index 6ffe896..e6a2f55 100644
+--- a/internal/runtime/executor/claude_executor_test.go
++++ b/internal/runtime/executor/claude_executor_test.go
+@@ -6405,6 +6405,9 @@ func TestApplyCloaking_Opus55FallbackOnlyForUnconfirmedClients(t *testing.T) {
+ 		{name: "non-native Opus 5.5", payload: `{"model":"claude-opus-5-5","messages":[{"role":"user","content":"test"}]}`, wantModel: "claude-opus-4-8"},
+ 		{name: "native Opus 5.5 stays untouched", payload: `{"model":"claude-opus-5-5","messages":[{"role":"user","content":"test"}]}`, confirmed: true},
+ 		{name: "caller fallback takes precedence", payload: `{"model":"claude-opus-5-5","fallbacks":[{"model":"claude-sonnet-5"}],"messages":[{"role":"user","content":"test"}]}`, wantModel: "claude-sonnet-5"},
++		{name: "non-native Opus 5.6", payload: `{"model":"claude-opus-5-6","messages":[{"role":"user","content":"test"}]}`, wantModel: "claude-opus-4-8"},
++		{name: "native Opus 5.6 stays untouched", payload: `{"model":"claude-opus-5-6","messages":[{"role":"user","content":"test"}]}`, confirmed: true},
++		{name: "caller fallback on Opus 5.6 takes precedence", payload: `{"model":"claude-opus-5-6","fallbacks":[{"model":"claude-sonnet-5"}],"messages":[{"role":"user","content":"test"}]}`, wantModel: "claude-sonnet-5"},
+ 		{name: "other model does not inherit fallback", payload: `{"model":"claude-opus-5","messages":[{"role":"user","content":"test"}]}`},
+ 	} {
+ 		t.Run(tt.name, func(t *testing.T) {
+@@ -6477,6 +6480,48 @@ func TestClaudeExecutor_CloakedOpus55PairsFallbackAndBetas(t *testing.T) {
+ 	}
+ }
+ 
++func TestClaudeExecutor_CloakedOpus56PairsFallbackAndBetas(t *testing.T) {
++	var seenBody []byte
++	var seenHeaders http.Header
++	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		seenBody, _ = io.ReadAll(r.Body)
++		seenHeaders = r.Header.Clone()
++		w.Header().Set("Content-Type", "application/json")
++		_, _ = w.Write([]byte(`{"id":"msg_1","type":"message","model":"claude-opus-5-6","role":"assistant","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1,"output_tokens":1}}`))
++	}))
++	defer server.Close()
++
++	auth := &cliproxyauth.Auth{ID: "cloaked-opus56", Metadata: claudeOAuthTestMetadata(), Attributes: map[string]string{
++		"api_key": "sk-ant-oat-cloaked-opus56", "base_url": server.URL,
++	}}
++	payload := []byte(`{"model":"claude-opus-5-6","thinking":{"type":"adaptive"},"messages":[{"role":"user","content":"test"}]}`)
++	executor := NewClaudeExecutor(&config.Config{Claude: config.ClaudeConfig{ServerSideFallback: true}})
++	_, err := executor.Execute(context.Background(), auth, cliproxyexecutor.Request{
++		Model: "claude-opus-5-6", Payload: payload,
++	}, cliproxyexecutor.Options{SourceFormat: sdktranslator.FormatClaude})
++	if err != nil {
++		t.Fatal(err)
++	}
++	if got := ojson.GetBytes(seenBody, "fallbacks.0.model").String(); got != "claude-opus-4-8" {
++		t.Errorf("fallback model = %q", got)
++	}
++	for _, beta := range []string{
++		claudePerTurnControlBeta,
++		claudeMidConvToolChangesBeta,
++		claudeMidConvSystemClearAtBeta,
++		claudeThinkingBindingBeta,
++		claudeServerSideFallbackBeta,
++		claudeFallbackCreditBeta,
++	} {
++		if !strings.Contains(seenHeaders.Get("Anthropic-Beta"), beta) {
++			t.Errorf("missing %s beta", beta)
++		}
++	}
++	if text := ojson.GetBytes(seenBody, "system.0.text").String(); !strings.Contains(text, "cc_turn_origin=human;") {
++		t.Error("cloaked request is missing human turn origin")
++	}
++}
++
+ func TestClaudeOpus55FallbackReconcilesAfterModelOverride(t *testing.T) {
+ 	before := []byte(`{"model":"claude-opus-5-5","system":[{"type":"text","text":"billing"}]}`)
+ 	cloaked := []byte(`{"model":"claude-opus-5-5","fallbacks":[{"model":"claude-opus-4-8"}],"system":[{"type":"text","text":"billing"}]}`)
+@@ -6487,6 +6532,7 @@ func TestClaudeOpus55FallbackReconcilesAfterModelOverride(t *testing.T) {
+ 	}{
+ 		{name: "switch to Sonnet", body: `{"model":"claude-sonnet-5","fallbacks":[{"model":"claude-opus-4-8"}],"system":[{"type":"text","text":"billing"}]}`},
+ 		{name: "switch to Fable", body: `{"model":"claude-fable-5-1","fallbacks":[{"model":"claude-opus-4-8"}],"system":[{"type":"text","text":"billing"}]}`, wantFallback: "claude-opus-5"},
++		{name: "switch to Opus 5.6", body: `{"model":"claude-opus-5-6","fallbacks":[{"model":"claude-opus-4-8"}],"system":[{"type":"text","text":"billing"}]}`, wantFallback: "claude-opus-4-8"},
+ 		{name: "same Opus", body: string(cloaked), wantFallback: "claude-opus-4-8"},
+ 		{name: "Opus probe", body: string(cloaked), probe: true},
+ 	} {
+@@ -11105,7 +11151,7 @@ func runClaudeExecutorCapture(t *testing.T, cfg *config.Config, cloakMode string
+ }
+ 
+ func TestClaudeExecutor_PreservedThinkingReplayInjectsDropBlock(t *testing.T) {
+-	for _, model := range []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2", "claude-fable-5-2[1m]"} {
++	for _, model := range []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-1", "claude-fable-5-2", "claude-fable-5-2[1m]"} {
+ 		t.Run(model, func(t *testing.T) {
+ 			seenBody, seenHeaders := runClaudeExecutorCapture(t, nil, "", false, model, preservedThinkingReplayPayload(model))
+ 			if got := ojson.GetBytes(seenBody, "thinking.block_binding.prefix_mismatch_behavior").String(); got != "drop_block" {
+@@ -11162,7 +11208,7 @@ func TestClaudeExecutor_PreservedThinkingRequiresSignedBlock(t *testing.T) {
+ }
+ 
+ func TestClaudeExecutor_PreservedThinkingOmittedThinkingSynthesizesAdaptiveBinding(t *testing.T) {
+-	for _, model := range []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"} {
++	for _, model := range []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-fable-5-1", "claude-fable-5-2"} {
+ 		for _, tc := range []struct {
+ 			name  string
+ 			block string
+diff --git a/internal/runtime/executor/claude_issue7000_regression_test.go b/internal/runtime/executor/claude_issue7000_regression_test.go
+index 0e36814..a6f0805 100644
+--- a/internal/runtime/executor/claude_issue7000_regression_test.go
++++ b/internal/runtime/executor/claude_issue7000_regression_test.go
+@@ -100,6 +100,11 @@ func TestClaudeExecutor_Issue7000ModelAndChoiceBoundaries(t *testing.T) {
+ 		{name: "sonnet bracket", route: "claude-sonnet-5-5[1m]", choice: forced, want: auto},
+ 		{name: "high date bracket thinking suffix", route: "claude-opus-5-5-high-20260901[1m](high)", choice: forced, want: auto},
+ 		{name: "reasoning variant", route: "claude-sonnet-5-5-reasoning", choice: forced, want: auto},
++		{name: "opus 5.6", route: "claude-opus-5-6", choice: forced, want: auto},
++		{name: "sonnet 5.6", route: "claude-sonnet-5-6", choice: forced, want: auto},
++		{name: "sonnet 5.6 bracket", route: "claude-sonnet-5-6[1m]", choice: forced, want: auto},
++		{name: "opus 5.6 high date bracket thinking suffix", route: "claude-opus-5-6-high-20261221[1m](high)", choice: forced, want: auto},
++		{name: "near match opus 5.6", route: "claude-opus-5-60", choice: forced, want: forced},
+ 		{name: "old opus", route: "claude-opus-5", choice: forced, want: forced},
+ 		{name: "old sonnet", route: "claude-sonnet-4-6", choice: forced, want: forced},
+ 		{name: "haiku", route: "claude-haiku-5-5", choice: forced, want: forced},
+diff --git a/internal/runtime/executor/claude_issue_6193_test.go b/internal/runtime/executor/claude_issue_6193_test.go
+index 986e963..a96a243 100644
+--- a/internal/runtime/executor/claude_issue_6193_test.go
++++ b/internal/runtime/executor/claude_issue_6193_test.go
+@@ -37,6 +37,45 @@ func TestIssue6193_Sonnet55ToolChangeBeta(t *testing.T) {
+ 		}
+ 	}
+ 
++	sonnet56Variants := []string{
++		"claude-sonnet-5-6",
++		"claude-sonnet-5-6-20261221",
++		"claude-sonnet-5-6[1m]",
++	}
++	for _, model := range sonnet56Variants {
++		betas := claudeCodeCLIBetas([]byte(`{"model":"`+model+`"}`), nil, false)
++		if !strings.Contains(betas, "mid-conversation-tool-changes-2026-07-01") {
++			t.Fatalf("claudeCodeCLIBetas for %s missing mid-conversation-tool-changes-2026-07-01, got: %s", model, betas)
++		}
++		if isClaudeSonnet5Model(model) {
++			t.Fatalf("isClaudeSonnet5Model(%q) = true, want false", model)
++		}
++		if !isClaudeSonnet56Model(model) {
++			t.Fatalf("isClaudeSonnet56Model(%q) = false, want true", model)
++		}
++		if !claudeModelUsesProgressDisplay(model) {
++			t.Fatalf("claudeModelUsesProgressDisplay(%q) = false, want true", model)
++		}
++	}
++
++	opus56Variants := []string{
++		"claude-opus-5-6",
++		"claude-opus-5-6-20261221",
++		"claude-opus-5-6[1m]",
++	}
++	for _, model := range opus56Variants {
++		betas := claudeCodeCLIBetas([]byte(`{"model":"`+model+`"}`), nil, false)
++		if !strings.Contains(betas, "mid-conversation-tool-changes-2026-07-01") {
++			t.Fatalf("claudeCodeCLIBetas for %s missing mid-conversation-tool-changes-2026-07-01, got: %s", model, betas)
++		}
++		if !isClaudeOpus56Model(model) {
++			t.Fatalf("isClaudeOpus56Model(%q) = false, want true", model)
++		}
++		if !claudeModelUsesProgressDisplay(model) {
++			t.Fatalf("claudeModelUsesProgressDisplay(%q) = false, want true", model)
++		}
++	}
++
+ 	sonnet5Variants := []string{
+ 		"claude-sonnet-5",
+ 		"claude-sonnet-5-20260401",
+diff --git a/internal/runtime/executor/claude_models_56_test.go b/internal/runtime/executor/claude_models_56_test.go
+new file mode 100644
+index 0000000..0b31df4
+--- /dev/null
++++ b/internal/runtime/executor/claude_models_56_test.go
+@@ -0,0 +1,115 @@
++package executor
++
++import (
++	"testing"
++
++	"github.com/MoeForge/moego/ojson"
++)
++
++func TestClaude56ModelPredicates(t *testing.T) {
++	cases := []struct {
++		model      string
++		wantOpus   bool
++		wantSonnet bool
++	}{
++		{model: "claude-opus-5-6", wantOpus: true},
++		{model: "claude-opus-5-6-20261221", wantOpus: true},
++		{model: "claude-opus-5-6[1m]", wantOpus: true},
++		{model: "anthropic/claude-opus-5-6", wantOpus: true},
++		{model: "claude-sonnet-5-6", wantSonnet: true},
++		{model: "claude-sonnet-5-6-20261221", wantSonnet: true},
++		{model: "claude-sonnet-5-6[1m]", wantSonnet: true},
++		{model: "anthropic/claude-sonnet-5-6", wantSonnet: true},
++		{model: "claude-opus-5-60"},
++		{model: "claude-sonnet-5-60"},
++		{model: "claude-opus-5-5"},
++		{model: "claude-sonnet-5-5"},
++		{model: "claude-haiku-5-5"},
++	}
++	for _, tc := range cases {
++		if got := isClaudeOpus56Model(tc.model); got != tc.wantOpus {
++			t.Fatalf("isClaudeOpus56Model(%q) = %t, want %t", tc.model, got, tc.wantOpus)
++		}
++		if got := isClaudeSonnet56Model(tc.model); got != tc.wantSonnet {
++			t.Fatalf("isClaudeSonnet56Model(%q) = %t, want %t", tc.model, got, tc.wantSonnet)
++		}
++		if !tc.wantOpus && !tc.wantSonnet {
++			continue
++		}
++		if isClaudeSonnet5Model(tc.model) {
++			t.Fatalf("isClaudeSonnet5Model(%q) = true, want false", tc.model)
++		}
++		if !isClaudePreservedThinkingModel(tc.model) {
++			t.Fatalf("isClaudePreservedThinkingModel(%q) = false, want true", tc.model)
++		}
++		if !claudeModelUsesProgressDisplay(tc.model) {
++			t.Fatalf("claudeModelUsesProgressDisplay(%q) = false, want true", tc.model)
++		}
++		if !claudeModelHasPerTurnEffort(tc.model) {
++			t.Fatalf("claudeModelHasPerTurnEffort(%q) = false, want true", tc.model)
++		}
++		if !claudeModelHasPerTurnTiming(tc.model) {
++			t.Fatalf("claudeModelHasPerTurnTiming(%q) = false, want true", tc.model)
++		}
++		if !claudeThinkingTypeAcceptsBlockBinding(tc.model, "adaptive") {
++			t.Fatalf("claudeThinkingTypeAcceptsBlockBinding(%q, adaptive) = false, want true", tc.model)
++		}
++		for _, thinkingType := range []string{"enabled", "disabled", "between_tools"} {
++			if claudeThinkingTypeAcceptsBlockBinding(tc.model, thinkingType) {
++				t.Fatalf("claudeThinkingTypeAcceptsBlockBinding(%q, %s) = true, want false", tc.model, thinkingType)
++			}
++		}
++	}
++
++	for _, model := range []string{"claude-sonnet-5", "claude-sonnet-5-20260401", "claude-sonnet-5[1m]"} {
++		if !isClaudeSonnet5Model(model) {
++			t.Fatalf("isClaudeSonnet5Model(%q) = false, want true", model)
++		}
++		if isClaudeSonnet56Model(model) {
++			t.Fatalf("isClaudeSonnet56Model(%q) = true, want false", model)
++		}
++	}
++}
++
++func TestClaude56CLIBetas(t *testing.T) {
++	const constants = "claude-code-20250219,interleaved-thinking-2025-05-14,redact-thinking-2026-02-12,context-management-2025-06-27,prompt-caching-scope-2026-01-05"
++	const want = constants + ",per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,tool-provenance-2026-10-26," +
++		"thinking-token-count-2026-05-13,mid-conversation-system-clear-at-2026-08-21,effort-2025-11-24,thinking-binding-controls-2026-08-01"
++
++	for _, model := range []string{
++		"claude-opus-5-6",
++		"claude-opus-5-6-20261221",
++		"claude-opus-5-6[1m]",
++		"claude-sonnet-5-6",
++		"claude-sonnet-5-6-20261221",
++		"claude-sonnet-5-6[1m]",
++	} {
++		if got := claudeCodeCLIBetas([]byte(`{"model":"`+model+`"}`), nil, false); got != want {
++			t.Fatalf("claudeCodeCLIBetas(%q) = %q, want %q", model, got, want)
++		}
++	}
++}
++
++func TestClaude56ThinkingOnlyAdaptiveAcceptsBlockBinding(t *testing.T) {
++	for _, model := range []string{"claude-opus-5-6", "claude-sonnet-5-6"} {
++		for _, tc := range []struct {
++			name        string
++			thinking    string
++			wantBinding bool
++		}{
++			{name: "adaptive", thinking: `{"type":"adaptive"}`, wantBinding: true},
++			{name: "enabled", thinking: `{"type":"enabled","budget_tokens":2048}`, wantBinding: false},
++			{name: "disabled", thinking: `{"type":"disabled"}`, wantBinding: false},
++			{name: "between_tools", thinking: `{"type":"between_tools"}`, wantBinding: false},
++		} {
++			t.Run(model+"_"+tc.name, func(t *testing.T) {
++				payload := []byte(`{"model":"` + model + `","thinking":` + tc.thinking + `, "messages":[{"role":"user","content":"hi"},{"role":"assistant","content":[{"type":"thinking","thinking":"earlier","signature":"` + preservedThinkingTestSignature + `"}]},{"role":"user","content":"continue"}]}`)
++				seenBody, _ := runClaudeExecutorCapture(t, nil, "", false, model, payload)
++				hasBinding := ojson.GetBytes(seenBody, "thinking.block_binding").Exists()
++				if hasBinding != tc.wantBinding {
++					t.Fatalf("thinking.block_binding exists = %t, want %t; body=%s", hasBinding, tc.wantBinding, seenBody)
++				}
++			})
++		}
++	}
++}
+diff --git a/internal/runtime/executor/helps/antigravity_structured_output.go b/internal/runtime/executor/helps/antigravity_structured_output.go
+index 178e91b..5c254c3 100644
+--- a/internal/runtime/executor/helps/antigravity_structured_output.go
++++ b/internal/runtime/executor/helps/antigravity_structured_output.go
+@@ -10,10 +10,10 @@ import (
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
+ )
+ 
+-var antigravityClaude55Model = regexp.MustCompile(`^(?:(?:claude-)?(?:opus|sonnet)-5-5(?:-(?:low|medium|high|xhigh|max|reasoning))?(?:-[0-9]{8})?(?:\[[^\[\]]+\])?|(?:claude-)?fable-[a-z0-9][a-z0-9._-]*(?:\[[^\[\]]+\])?)$`)
++var antigravityClaude55Model = regexp.MustCompile(`^(?:(?:claude-)?(?:opus|sonnet)-5-(5|6)(?:-(?:low|medium|high|xhigh|max|reasoning))?(?:-[0-9]{8})?(?:\[[^\[\]]+\])?|(?:claude-)?fable-[a-z0-9][a-z0-9._-]*(?:\[[^\[\]]+\])?)$`)
+ 
+ // PrepareAntigravityClaudeStructuredOutput replaces native output schemas with
+-// best-effort prompt instructions for Claude 5.5, which rejects forced tool use.
++// best-effort prompt instructions for Claude 5.5 and 5.6, which reject forced tool use.
+ // Call after sensitive-word obfuscation and before schema cleaning or payload rules.
+ // The boolean tells the request builder not to restore VALIDATED tool mode.
+ func PrepareAntigravityClaudeStructuredOutput(model string, payload []byte) ([]byte, bool) {
+@@ -28,7 +28,7 @@ func PrepareAntigravityClaudeStructuredOutput(model string, payload []byte) ([]b
+ }
+ 
+ // PrepareAntigravityClaudeStructuredOutputDoc replaces native output schemas with
+-// best-effort prompt instructions in place on doc for Claude 5.5.
++// best-effort prompt instructions in place on doc for Claude 5.5 and 5.6.
+ func PrepareAntigravityClaudeStructuredOutputDoc(model string, doc *ojson.Doc) bool {
+ 	if doc == nil || doc.Len() == 0 {
+ 		return false
+diff --git a/internal/runtime/executor/helps/antigravity_structured_output_test.go b/internal/runtime/executor/helps/antigravity_structured_output_test.go
+index dcd620b..23bdeeb 100644
+--- a/internal/runtime/executor/helps/antigravity_structured_output_test.go
++++ b/internal/runtime/executor/helps/antigravity_structured_output_test.go
+@@ -31,6 +31,12 @@ func TestPrepareAntigravityClaudeStructuredOutput_ModelVariants(t *testing.T) {
+ 		{model: "claude-opus-5-5-low-20261001[1m](high)", wantConvert: true},
+ 		{model: "claude-opus-5-5-xhigh-20261001[1m](max)", wantConvert: true},
+ 		{model: "claude-sonnet-5-5-max-20261001", wantConvert: true},
++		{model: "claude-opus-5-6", wantConvert: true},
++		{model: "claude-opus-5-6-low", wantConvert: true},
++		{model: "claude-sonnet-5-6-max", wantConvert: true},
++		{model: "claude-opus-5-6-low-20261221[1m](high)", wantConvert: true},
++		{model: "opus-5-6", wantConvert: true},
++		{model: "sonnet-5-6-max-20261221", wantConvert: true},
+ 		{model: "opus-5-5", wantConvert: true},
+ 		{model: "opus-5-5-xhigh", wantConvert: true},
+ 		{model: "sonnet-5-5-max-20261001", wantConvert: true},
+@@ -50,6 +56,8 @@ func TestPrepareAntigravityClaudeStructuredOutput_ModelVariants(t *testing.T) {
+ 		{model: "claude-opus-5-5-custom", wantConvert: false},
+ 		{model: "claude-opus-5-50-low", wantConvert: false},
+ 		{model: "claude-sonnet-5-50-max", wantConvert: false},
++		{model: "claude-opus-5-60-low", wantConvert: false},
++		{model: "claude-sonnet-5-6-custom", wantConvert: false},
+ 		{model: "claude-haiku-5-5", wantConvert: false},
+ 		{model: "claude-opus-4-6", wantConvert: false},
+ 		{model: "other/claude-opus-5-5-max", wantConvert: false},
+diff --git a/internal/runtime/executor/helps/claude_tool_choice.go b/internal/runtime/executor/helps/claude_tool_choice.go
+index 94cea4c..e42b104 100644
+--- a/internal/runtime/executor/helps/claude_tool_choice.go
++++ b/internal/runtime/executor/helps/claude_tool_choice.go
+@@ -9,9 +9,9 @@ import (
+ 	"github.com/router-for-me/CLIProxyAPI/v8/internal/util"
+ )
+ 
+-var claude55Model = regexp.MustCompile(`^claude-(opus|sonnet)-5-5(?:-(high|reasoning))?(?:-[0-9]{8})?(?:\[[^\[\]]+\])?$`)
++var claude55Model = regexp.MustCompile(`^claude-(opus|sonnet)-5-(5|6)(?:-(high|reasoning))?(?:-[0-9]{8})?(?:\[[^\[\]]+\])?$`)
+ 
+-// NormalizeClaudeToolChoice downgrades forced tool use on Claude 5.5 to auto.
++// NormalizeClaudeToolChoice downgrades forced tool use on Claude 5.5 and 5.6 to auto.
+ // Use the routed upstream model, not the payload model, and run before thinking
+ // preparation so forced-mode cleanup cannot discard thinking or signed history.
+ // Delegated providers keep their own tool-choice contract. User payload rules
+@@ -27,7 +27,7 @@ func NormalizeClaudeToolChoice(provider, model string, payload []byte) []byte {
+ 	return doc.Bytes()
+ }
+ 
+-// NormalizeClaudeToolChoiceDoc downgrades forced tool use on Claude 5.5 to auto in place on doc.
++// NormalizeClaudeToolChoiceDoc downgrades forced tool use on Claude 5.5 and 5.6 to auto in place on doc.
+ func NormalizeClaudeToolChoiceDoc(provider, model string, doc *ojson.Doc) bool {
+ 	if doc == nil || doc.Len() == 0 || provider != "claude" {
+ 		return false
