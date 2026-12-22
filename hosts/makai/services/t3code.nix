@@ -3,6 +3,10 @@
     modules.t3code = {
       enable = true;
       port = 10009;
+      links = {
+        mayohiga = 20000;
+        tianxuan-1 = 20002;
+      };
     };
 
     services.t3code.environment = {
