@@ -88,7 +88,6 @@
     nixbot = {
       url = "github:mic92/nixbot";
       inputs.nixpkgs.follows = "nixpkgs";
-      inputs.treefmt-nix.follows = "treefmt-nix";
     };
 
     t3code = {
