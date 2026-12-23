@@ -30,7 +30,14 @@
               nix.settings.experimental-features = ["nix-command" "flakes" "ca-derivations" "dynamic-derivations" "recursive-nix"];
               nixpkgs.config.allowUnfree = true;
             }
-            ({config, ...}: {
+            ({
+              config,
+              pkgs,
+              ...
+            }: {
+              # Temporary: remove once the default Nix is 2.37 or newer.
+              nix.package = pkgs.nixVersions.nix_2_37 or pkgs.nixVersions.git;
+
               _module.args.multiverse = inputs.multiverse.lib.mkMultiverse {
                 inherit system;
                 inherit (config.nixpkgs) config;
