@@ -464,11 +464,11 @@
         "systems": "systems_2"
       },
       "locked": {
-        "lastModified": 1798138726,
-        "narHash": "sha256-OHfx7iLxLit5CdupmQbQkt6j1PU+FaaCk965Th2aKU4=",
+        "lastModified": 1798158634,
+        "narHash": "sha256-pAVkpxn3ZdKt3KFSZd7MgCzDd4TxB07Z89dndggVj3o=",
         "owner": "numtide",
         "repo": "llm-agents.nix",
-        "rev": "4c99c25542dd6673d24fb3341f1685c949856105",
+        "rev": "e160667e5cdde7c735a8b901c4c90cd13f869b4a",
         "type": "github"
       },
       "original": {
@@ -1010,11 +1010,11 @@
         "treefmt-nix": "treefmt-nix_2"
       },
       "locked": {
-        "lastModified": 1798128936,
-        "narHash": "sha256-Osc3UJD8FibRnORvhbaD3NkWc+iVCx751AikaSPEy2I=",
+        "lastModified": 1798149241,
+        "narHash": "sha256-V6bRqO+sCAgdxIcmgeJraD/O5SWRWMtuH/73MyPXEn4=",
         "owner": "ominit",
         "repo": "t3code-flake",
-        "rev": "d4283d89421d4a51edb00da51391bdf2079c84a5",
+        "rev": "dbfc6003a9a7c400f2ac1ceb214e55c404369364",
         "type": "github"
       },
       "original": {
