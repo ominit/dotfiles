@@ -14,11 +14,11 @@ index 7377887..02a1283 100644
  			})
  		}
 diff --git a/sdk/api/handlers/claude/code_handlers.go b/sdk/api/handlers/claude/code_handlers.go
-index 4cdb143..253f4f1 100644
+index 3f2493d..467430b 100644
 --- a/sdk/api/handlers/claude/code_handlers.go
 +++ b/sdk/api/handlers/claude/code_handlers.go
-@@ -690,6 +690,12 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
- 			}
+@@ -736,6 +736,12 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
+ 			writeHeaders(handlers.FilterUpstreamHeaders(msg.Headers), true)
  		}
  	}
 +	if handlers.ShouldExtendRateLimitReset(status, msg) {
@@ -28,7 +28,7 @@ index 4cdb143..253f4f1 100644
 +		}
 +	}
  
- 	body, err := json.Marshal(h.toClaudeErrorWithRetryAfter(msg, retryAfter))
+ 	body, err := json.Marshal(h.toClaudeErrorWithResolvedStatus(msg, rawStatus, status, statusOverridden, retryAfter))
  	if err != nil {
 diff --git a/sdk/api/handlers/claude/code_handlers_cooldown_test.go b/sdk/api/handlers/claude/code_handlers_cooldown_test.go
 index 1ef31ab..2504582 100644
@@ -118,8 +118,23 @@ index ff62886..28ad79d 100644
  			}
  			if gotTrace := rec.Header().Get("X-Upstream-Trace"); gotTrace != "trace-b" {
  				t.Fatalf("X-Upstream-Trace = %q, want trace-b preserved under passthrough-headers", gotTrace)
+diff --git a/sdk/api/handlers/handlers_cooldown_status_code_test.go b/sdk/api/handlers/handlers_cooldown_status_code_test.go
+index cbecfb0..19032e6 100644
+--- a/sdk/api/handlers/handlers_cooldown_status_code_test.go
++++ b/sdk/api/handlers/handlers_cooldown_status_code_test.go
+@@ -28,8 +28,8 @@ func TestWriteErrorResponse_ConfigurableCooldownStatusCode(t *testing.T) {
+ 		if rec.Code != http.StatusTooManyRequests {
+ 			t.Fatalf("status = %d, want 429", rec.Code)
+ 		}
+-		if got := rec.Header().Get("Retry-After"); got != "45" {
+-			t.Fatalf("Retry-After = %q, want 45", got)
++		if got := rec.Header().Get("Retry-After"); got != "105" {
++			t.Fatalf("Retry-After = %q, want 105", got)
+ 		}
+ 	})
+ 
 diff --git a/sdk/api/handlers/handlers_error_response_test.go b/sdk/api/handlers/handlers_error_response_test.go
-index ff46017..b156293 100644
+index 5ac66d5..5f2c557 100644
 --- a/sdk/api/handlers/handlers_error_response_test.go
 +++ b/sdk/api/handlers/handlers_error_response_test.go
 @@ -233,8 +233,8 @@ func TestWriteErrorResponse_AddonHeadersEnabled(t *testing.T) {
@@ -134,11 +149,11 @@ index ff46017..b156293 100644
  	if got := recorder.Header().Values("X-Request-Id"); !reflect.DeepEqual(got, []string{"new-1", "new-2"}) {
  		t.Fatalf("X-Request-Id = %#v, want %#v", got, []string{"new-1", "new-2"})
 diff --git a/sdk/api/handlers/handlers_errors.go b/sdk/api/handlers/handlers_errors.go
-index fb9c47d..067d547 100644
+index 68fab5c..2a2ec50 100644
 --- a/sdk/api/handlers/handlers_errors.go
 +++ b/sdk/api/handlers/handlers_errors.go
-@@ -148,6 +148,9 @@ func (h *BaseAPIHandler) WriteErrorResponse(c *gin.Context, msg *interfaces.Erro
- 			}
+@@ -206,6 +206,9 @@ func (h *BaseAPIHandler) WriteErrorResponse(c *gin.Context, msg *interfaces.Erro
+ 			writeHeaders(FilterUpstreamHeaders(msg.Headers), true)
  		}
  	}
 +	if ShouldExtendRateLimitReset(status, msg) {
@@ -146,8 +161,8 @@ index fb9c47d..067d547 100644
 +	}
  
  	errText := http.StatusText(status)
- 	if msg != nil && msg.Error != nil {
-@@ -182,6 +185,9 @@ func (h *BaseAPIHandler) WriteErrorResponse(c *gin.Context, msg *interfaces.Erro
+ 	if msg != nil && msg.DirectResponse && len(bytes.TrimSpace(msg.Body)) > 0 {
+@@ -238,6 +241,9 @@ func (h *BaseAPIHandler) WriteErrorResponse(c *gin.Context, msg *interfaces.Erro
  		c.Writer.Header().Set("Content-Type", "application/json")
  	}
  	c.Status(status)
