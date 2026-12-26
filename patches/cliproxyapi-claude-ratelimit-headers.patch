@@ -17,10 +17,10 @@ index 3000fdf..7377887 100644
  					t.Fatalf("Anthropic-Ratelimit-Unified-Status = %q, want rejected", got)
  				}
 diff --git a/sdk/api/handlers/claude/code_handlers.go b/sdk/api/handlers/claude/code_handlers.go
-index 95bf763..4cdb143 100644
+index 296f8c7..3f2493d 100644
 --- a/sdk/api/handlers/claude/code_handlers.go
 +++ b/sdk/api/handlers/claude/code_handlers.go
-@@ -655,6 +655,25 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
+@@ -689,6 +689,25 @@ func (h *ClaudeCodeAPIHandler) WriteErrorResponse(c *gin.Context, msg *interface
  			c.Writer.Header().Add("Retry-After", value)
  		}
  	}
@@ -43,9 +43,9 @@ index 95bf763..4cdb143 100644
 +			clampClaudeUnifiedResets(c.Writer.Header(), retryAfter, time.Now())
 +		}
 +	}
- 	if msg != nil && msg.Addon != nil && handlers.PassthroughHeadersEnabled(h.CurrentConfig()) {
- 		for key, values := range msg.Addon {
- 			if len(values) == 0 || handlers.IsCPAReservedResponseHeader(key) {
+ 	if msg != nil && handlers.PassthroughHeadersEnabled(h.CurrentConfig()) {
+ 		writeHeaders := func(headers http.Header, skipContentType bool) {
+ 			for key, values := range headers {
 diff --git a/sdk/api/handlers/claude/code_handlers_cooldown_test.go b/sdk/api/handlers/claude/code_handlers_cooldown_test.go
 index e53f019..1ef31ab 100644
 --- a/sdk/api/handlers/claude/code_handlers_cooldown_test.go

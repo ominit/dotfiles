@@ -7,17 +7,6 @@
 }: let
   configPath = "/var/lib/cliproxyapi/config.yaml";
   managedConfig = pkgs.writeText "cliproxyapi-managed.json" (builtins.toJSON config.services.cliproxyapi.settings);
-
-  # TEMPORARY: delete this binding and both of its uses once a cliproxyapi
-  # release includes router-for-me/CLIProxyAPI#9248 and router-for-me/models#120
-  # is merged. The catalog pin freezes the upstream Claude/Gemini model list.
-  temporaryClaude56Backport = {
-    patch = ../../../patches/cliproxyapi-backport-pr9248-claude-5-6.patch;
-    catalog = pkgs.fetchurl {
-      url = "https://raw.githubusercontent.com/toppercodes/models/a6d07d972a4906c15bacbd11b13b36cb4dbb9999/models.json";
-      hash = "sha256-nge9mxVJ2Cn23NyHG3zPptCKn+lQOGLrIAXumXCGpBY=";
-    };
-  };
 in {
   config = {
     services.cliproxyapi = {
@@ -30,7 +19,6 @@ in {
             ../../../patches/cliproxyapi-ratelimit-reset-grace.patch
             ../../../patches/cliproxyapi-fill-first-weekly-reset.patch
             ../../../patches/cliproxyapi-session-prompt-cache-wait.patch
-            temporaryClaude56Backport.patch
           ];
       });
       settings = {
@@ -59,7 +47,7 @@ in {
           };
         };
         requests.tls-handshake-timeout-seconds = 15;
-        models.catalog = "${temporaryClaude56Backport.catalog}";
+        models.catalog = "";
         upstream.claude.header-defaults.native-entrypoints = ["t3-code"];
       };
     };

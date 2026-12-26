@@ -1,8 +1,8 @@
 diff --git a/internal/runtime/executor/claude_executor_execute.go b/internal/runtime/executor/claude_executor_execute.go
-index 110a7b1..a6a08c7 100644
+index 75a80d6..fee78d6 100644
 --- a/internal/runtime/executor/claude_executor_execute.go
 +++ b/internal/runtime/executor/claude_executor_execute.go
-@@ -276,6 +276,7 @@ func (e *ClaudeExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
+@@ -295,6 +295,7 @@ func (e *ClaudeExecutor) Execute(ctx context.Context, auth *cliproxyauth.Auth, r
  	}
  	extraBetas, _ = extractAndRemoveBetasDoc(doc)
  	bodyForUpstream := doc.Bytes()
@@ -11,10 +11,10 @@ index 110a7b1..a6a08c7 100644
  	bodyForTranslation := bodyForUpstream
  	advisorState.FilterUnknownIDsFromFinalBody(bodyForUpstream)
 diff --git a/internal/runtime/executor/claude_executor_stream.go b/internal/runtime/executor/claude_executor_stream.go
-index 864a813..3c3aca0 100644
+index 3c0de60..757c62d 100644
 --- a/internal/runtime/executor/claude_executor_stream.go
 +++ b/internal/runtime/executor/claude_executor_stream.go
-@@ -270,6 +270,7 @@ func (e *ClaudeExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.A
+@@ -289,6 +289,7 @@ func (e *ClaudeExecutor) ExecuteStream(ctx context.Context, auth *cliproxyauth.A
  	}
  	extraBetas, _ = extractAndRemoveBetasDoc(doc)
  	bodyForUpstream := doc.Bytes()
@@ -109,10 +109,10 @@ index 0000000..f1e8a61
 +	}
 +}
 diff --git a/sdk/cliproxy/auth/conductor_selection.go b/sdk/cliproxy/auth/conductor_selection.go
-index e4ddf27..a9325bd 100644
+index 66059d6..46386ab 100644
 --- a/sdk/cliproxy/auth/conductor_selection.go
 +++ b/sdk/cliproxy/auth/conductor_selection.go
-@@ -2641,6 +2641,9 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
+@@ -2813,6 +2813,9 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
  	if len(candidates) > 0 {
  		available, selectorAuths, errAvailable = m.availableAuthsForSelector(ctx, selector, candidates, provider, model, now, schedulerAcross, opts.Headers)
  		if errAvailable != nil && !canInspectUnavailableAffinity {
@@ -122,18 +122,23 @@ index e4ddf27..a9325bd 100644
  			m.mu.RUnlock()
  			m.warnLogAuthUnavailable(ctx, []string{provider}, model, opts, tried, errAvailable)
  			return nil, nil, errAvailable
-@@ -2702,8 +2705,10 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
+@@ -2874,6 +2877,7 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
  			m.mu.RUnlock()
  		}
  		transientAuthIDs := m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinitySnapshots, model, opts, now)
 +		recoveries := m.sessionAffinityRecoveries(ctx, selector, affinitySnapshots, model, now, opts.Headers)
  		selectorCtx := selectorContextForAvailableAuths(ctx, selector, model)
  		selectorCtx = withSessionAffinityTransientAuthIDs(selectorCtx, transientAuthIDs)
+ 		if sessionBindingAdvisor != nil {
+@@ -2921,6 +2925,7 @@ func (m *Manager) pickNextLegacy(ctx context.Context, provider, model string, op
+ 				},
+ 			})
+ 		}
 +		selectorCtx = withSessionAffinityRecoveries(selectorCtx, recoveries)
  		if accountingAuths != nil {
  			selectorCtx = context.WithValue(selectorCtx, weightedAccountingPoolKey{}, accountingAuths)
  		}
-@@ -3157,6 +3162,9 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
+@@ -3384,6 +3389,9 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
  	if len(candidates) > 0 {
  		available, selectorAuths, errAvailable = m.availableAuthsForSelector(ctx, selector, candidates, "mixed", model, now, schedulerAcross, opts.Headers)
  		if errAvailable != nil && !canInspectUnavailableAffinity {
@@ -143,30 +148,35 @@ index e4ddf27..a9325bd 100644
  			m.mu.RUnlock()
  			m.warnLogAuthUnavailable(ctx, providers, model, opts, tried, errAvailable)
  			return nil, nil, "", errAvailable
-@@ -3218,8 +3226,10 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
+@@ -3445,6 +3453,7 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
  			m.mu.RUnlock()
  		}
  		transientAuthIDs := m.transientlyUnavailableSessionAffinityAuthIDs(ctx, selector, affinitySnapshots, model, opts, now)
 +		recoveries := m.sessionAffinityRecoveries(ctx, selector, affinitySnapshots, model, now, opts.Headers)
  		selectorCtx := selectorContextForAvailableAuths(ctx, selector, model)
  		selectorCtx = withSessionAffinityTransientAuthIDs(selectorCtx, transientAuthIDs)
+ 		if sessionBindingAdvisor != nil {
+@@ -3499,6 +3508,7 @@ func (m *Manager) pickNextMixedLegacy(ctx context.Context, providers []string, m
+ 				},
+ 			})
+ 		}
 +		selectorCtx = withSessionAffinityRecoveries(selectorCtx, recoveries)
  		if accountingAuths != nil {
  			selectorCtx = context.WithValue(selectorCtx, weightedAccountingPoolKey{}, accountingAuths)
  		}
 diff --git a/sdk/cliproxy/auth/selector.go b/sdk/cliproxy/auth/selector.go
-index 4226be8..8870b71 100644
+index 0decbde..3034340 100644
 --- a/sdk/cliproxy/auth/selector.go
 +++ b/sdk/cliproxy/auth/selector.go
-@@ -1424,6 +1424,7 @@ type SessionAffinitySelector struct {
- 	rebindOnQuotaOnly   bool
- 	rebindOnNever       bool
- 	rebindOnNeverModels atomic.Pointer[map[string]struct{}]
+@@ -1386,6 +1386,7 @@ type SessionAffinitySelector struct {
+ 	startedAtMu         sync.RWMutex
+ 	startedAt           time.Time
+ 	startedAtOverridden bool
 +	warm                promptCacheWarmTracker
  }
  
  const (
-@@ -1997,6 +1998,11 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
+@@ -2351,6 +2352,11 @@ func (s *SessionAffinitySelector) Pick(ctx context.Context, provider, model stri
  				return s.pickWithAffinityReservation(ctx, provider, model, opts, available, auth, &reservation)
  			}
  		}
@@ -178,24 +188,24 @@ index 4226be8..8870b71 100644
  		if s.rebindNeverForModel(model) || (isAG && cachedCrossAccount && !aliasAffinityOnly && isAntigravityBindingProvider(cachedProvider)) {
  			bind(cachedAuthID, false, cachedCrossAccount, cachedProvider)
  			errBound := s.unavailableBoundAuthError(ctx, availabilityCandidates, model, opts, cachedAuthID, now)
-@@ -3483,6 +3489,10 @@ func (s *SessionAffinitySelector) OnResult(res Result) {
+@@ -4448,6 +4454,10 @@ func (s *SessionAffinitySelector) onResultWithExplicitBinding(res Result) (*expl
  	}
  	if res.Success {
- 		servedByBound := s.cache.Touch(cacheKey, res.AuthID)
+ 		observedAt, expiresAt, touchEpoch, touchedCrossAccount, groupIdentities, servedByBound := s.cache.touchWithDetails(cacheKey, res.AuthID)
 +		if ttl := promptCacheTTLFromMetadata(res.Options.Metadata); ttl > 0 {
 +			now := time.Now()
 +			s.warm.touch(cacheKey, res.AuthID, now.Add(ttl), now)
 +		}
  		for idx, aliasKey := range aliasKeys {
- 			touched := s.cache.Touch(aliasKey, res.AuthID)
+ 			aliasObs, aliasExp, aliasEpoch, aliasXA, aliasIdentities, touched := s.cache.touchWithDetails(aliasKey, res.AuthID)
  			if touched && idx < len(aliasIDs) {
-@@ -3526,6 +3536,11 @@ func (s *SessionAffinitySelector) OnResult(res Result) {
+@@ -4541,6 +4551,11 @@ func (s *SessionAffinitySelector) onResultWithExplicitBinding(res Result) (*expl
  	if explicitID != "" && canonicalSchedulingProvider(res.Provider) == "antigravity" && isCrossAccountFailoverMetadata(res.Options.Metadata) {
- 		return
+ 		return nil, false
  	}
 +	if statusCodeFromResult(res.Error) == http.StatusTooManyRequests {
 +		if _, warm := s.warm.warmUntil(cacheKey, res.AuthID, time.Now()); warm {
-+			return
++			return nil, false
 +		}
 +	}
  	s.cache.CompareAndDelete(cacheKey, res.AuthID)
@@ -203,10 +213,10 @@ index 4226be8..8870b71 100644
  		s.cache.CompareAndDelete(aliasKey, res.AuthID)
 diff --git a/sdk/cliproxy/auth/session_prompt_cache_wait.go b/sdk/cliproxy/auth/session_prompt_cache_wait.go
 new file mode 100644
-index 0000000..b673d70
+index 0000000..9eef741
 --- /dev/null
 +++ b/sdk/cliproxy/auth/session_prompt_cache_wait.go
-@@ -0,0 +1,204 @@
+@@ -0,0 +1,205 @@
 +package auth
 +
 +import (
@@ -388,7 +398,8 @@ index 0000000..b673d70
 +	if primaryID == "" {
 +		return nil
 +	}
-+	cacheKey := provider + "::" + cliproxysession.BoundSessionIdentity(primaryID) + "::" + canonicalModelKey(model)
++	callerScope := sessionMetadataString(opts.Metadata, cliproxyexecutor.CallerScopeMetadataKey)
++	cacheKey := sessionAffinityCacheKey(provider, cliproxysession.BoundSessionIdentity(primaryID), canonicalModelKey(model), callerScope)
 +	authID, ok := s.cache.Get(cacheKey)
 +	if !ok {
 +		return nil
@@ -413,10 +424,10 @@ index 0000000..b673d70
 +}
 diff --git a/sdk/cliproxy/auth/session_prompt_cache_wait_test.go b/sdk/cliproxy/auth/session_prompt_cache_wait_test.go
 new file mode 100644
-index 0000000..676bf30
+index 0000000..f32ea8e
 --- /dev/null
 +++ b/sdk/cliproxy/auth/session_prompt_cache_wait_test.go
-@@ -0,0 +1,185 @@
+@@ -0,0 +1,190 @@
 +package auth
 +
 +import (
@@ -454,102 +465,50 @@ index 0000000..676bf30
 +			},
 +		},
 +	} {
-+		t.Run(testCase.name, func(t *testing.T) {
-+			ctx := context.Background()
-+			provider := "prompt-cache-wait-" + testCase.providerSuffix
-+			model := "prompt-cache-wait-model"
-+			firstID := provider + "-a"
-+			secondID := provider + "-b"
++		for _, callerScope := range []string{"", "caller-a"} {
++			t.Run(testCase.name+" scope="+callerScope, func(t *testing.T) {
++				ctx := context.Background()
++				provider := "prompt-cache-wait-" + testCase.providerSuffix + callerScope
++				model := "prompt-cache-wait-model"
++				firstID := provider + "-a"
++				secondID := provider + "-b"
 +
-+			manager := NewManager(nil, nil, nil)
-+			affinity := NewSessionAffinitySelectorWithConfig(SessionAffinityConfig{
-+				Fallback: &FillFirstSelector{},
-+				TTL:      time.Hour,
-+				RebindOn: SessionAffinityRebindOnQuota,
-+			})
-+			defer affinity.Stop()
-+			manager.SetSelector(affinity)
-+			manager.RegisterExecutor(schedulerTestExecutor{provider: provider})
-+
-+			for _, auth := range []*Auth{
-+				{ID: firstID, Provider: provider, Status: StatusActive},
-+				{ID: secondID, Provider: provider, Status: StatusActive},
-+			} {
-+				if _, errRegister := manager.Register(WithSkipPersist(ctx), auth); errRegister != nil {
-+					t.Fatalf("Register(%s): %v", auth.ID, errRegister)
-+				}
-+				registry.GetGlobalRegistry().RegisterClient(auth.ID, provider, []*registry.ModelInfo{{ID: model}})
-+				t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(auth.ID) })
-+			}
-+
-+			run := func(session string, cacheTTL, retryAfter time.Duration) (*Auth, error) {
-+				t.Helper()
-+				opts := cliproxyexecutor.Options{Metadata: map[string]any{
-+					cliproxyexecutor.DerivedSessionIDMetadataKey: session,
-+				}}
-+				got, errPick := testCase.pick(manager, ctx, provider, model, opts)
-+				if errPick != nil || got == nil || got.ID != firstID {
-+					t.Fatalf("cold binding = %v, %v; want %q", got, errPick, firstID)
-+				}
-+				successOpts := cliproxyexecutor.Options{Metadata: maps.Clone(opts.Metadata)}
-+				successOpts.Metadata[cliproxyexecutor.PromptCacheTTLMetadataKey] = cacheTTL
-+				manager.MarkResult(ctx, Result{AuthID: firstID, Provider: provider, Model: model, Success: true, Options: successOpts})
-+				manager.MarkResult(ctx, Result{
-+					AuthID:     firstID,
-+					Provider:   provider,
-+					Model:      model,
-+					Success:    false,
-+					Error:      &Error{HTTPStatus: http.StatusTooManyRequests, Message: "quota"},
-+					RetryAfter: &retryAfter,
-+					Options:    opts,
++				manager := NewManager(nil, nil, nil)
++				affinity := NewSessionAffinitySelectorWithConfig(SessionAffinityConfig{
++					Fallback: &FillFirstSelector{},
++					TTL:      time.Hour,
++					RebindOn: SessionAffinityRebindOnQuota,
 +				})
-+				return testCase.pick(manager, ctx, provider, model, opts)
-+			}
++				defer affinity.Stop()
++				manager.SetSelector(affinity)
++				manager.RegisterExecutor(schedulerTestExecutor{provider: provider})
 +
-+			got, errPick := run("warm-session", time.Hour, 10*time.Minute)
-+			var cooldown *modelCooldownError
-+			if !errors.As(errPick, &cooldown) {
-+				t.Fatalf("pick with warm cache = %v, %v; want model cooldown error", got, errPick)
-+			}
-+			if cooldown.resetIn <= 9*time.Minute || cooldown.resetIn > 10*time.Minute {
-+				t.Fatalf("resetIn = %v, want about 10m", cooldown.resetIn)
-+			}
-+
-+			expireSessionAffinityPriorityModelCooldown(t, manager, firstID, model)
-+			opts := cliproxyexecutor.Options{Metadata: map[string]any{
-+				cliproxyexecutor.DerivedSessionIDMetadataKey: "warm-session",
-+			}}
-+			if got, errPick := testCase.pick(manager, ctx, provider, model, opts); errPick != nil || got.ID != firstID {
-+				t.Fatalf("pick after recovery = %v, %v; want %q", got, errPick, firstID)
-+			}
-+
-+			if got, errPick := run("late-reset-session", time.Hour, 90*time.Minute); errPick != nil || got.ID != secondID {
-+				t.Fatalf("pick when reset outlasts cache = %v, %v; want %q", got, errPick, secondID)
-+			}
-+			expireSessionAffinityPriorityModelCooldown(t, manager, firstID, model)
-+
-+			if got, errPick := run("short-cache-session", 5*time.Minute, 10*time.Minute); errPick != nil || got.ID != secondID {
-+				t.Fatalf("pick with 5m cache = %v, %v; want %q", got, errPick, secondID)
-+			}
-+
-+			poolWait := func(session string, boundReset time.Duration) time.Duration {
-+				t.Helper()
-+				expireSessionAffinityPriorityModelCooldown(t, manager, firstID, model)
-+				if state := manager.auths[secondID].ModelStates[model]; state != nil {
-+					expireSessionAffinityPriorityModelCooldown(t, manager, secondID, model)
++				for _, auth := range []*Auth{
++					{ID: firstID, Provider: provider, Status: StatusActive},
++					{ID: secondID, Provider: provider, Status: StatusActive},
++				} {
++					if _, errRegister := manager.Register(WithSkipPersist(ctx), auth); errRegister != nil {
++						t.Fatalf("Register(%s): %v", auth.ID, errRegister)
++					}
++					registry.GetGlobalRegistry().RegisterClient(auth.ID, provider, []*registry.ModelInfo{{ID: model}})
++					t.Cleanup(func() { registry.GetGlobalRegistry().UnregisterClient(auth.ID) })
 +				}
-+				opts := cliproxyexecutor.Options{Metadata: map[string]any{
-+					cliproxyexecutor.DerivedSessionIDMetadataKey: session,
-+				}}
-+				if got, errPick := testCase.pick(manager, ctx, provider, model, opts); errPick != nil || got.ID != firstID {
-+					t.Fatalf("cold binding = %v, %v; want %q", got, errPick, firstID)
-+				}
-+				successOpts := cliproxyexecutor.Options{Metadata: maps.Clone(opts.Metadata)}
-+				successOpts.Metadata[cliproxyexecutor.PromptCacheTTLMetadataKey] = time.Hour
-+				manager.MarkResult(ctx, Result{AuthID: firstID, Provider: provider, Model: model, Success: true, Options: successOpts})
-+				for authID, retryAfter := range map[string]time.Duration{secondID: 5 * time.Minute, firstID: boundReset} {
++
++				run := func(session string, cacheTTL, retryAfter time.Duration) (*Auth, error) {
++					t.Helper()
++					opts := cliproxyexecutor.Options{Metadata: map[string]any{
++						cliproxyexecutor.DerivedSessionIDMetadataKey: session,
++						cliproxyexecutor.CallerScopeMetadataKey:      callerScope,
++					}}
++					got, errPick := testCase.pick(manager, ctx, provider, model, opts)
++					if errPick != nil || got == nil || got.ID != firstID {
++						t.Fatalf("cold binding = %v, %v; want %q", got, errPick, firstID)
++					}
++					successOpts := cliproxyexecutor.Options{Metadata: maps.Clone(opts.Metadata)}
++					successOpts.Metadata[cliproxyexecutor.PromptCacheTTLMetadataKey] = cacheTTL
++					manager.MarkResult(ctx, Result{AuthID: firstID, Provider: provider, Model: model, Success: true, Options: successOpts})
 +					manager.MarkResult(ctx, Result{
-+						AuthID:     authID,
++						AuthID:     firstID,
 +						Provider:   provider,
 +						Model:      model,
 +						Success:    false,
@@ -557,21 +516,78 @@ index 0000000..676bf30
 +						RetryAfter: &retryAfter,
 +						Options:    opts,
 +					})
++					return testCase.pick(manager, ctx, provider, model, opts)
 +				}
-+				got, errPick := testCase.pick(manager, ctx, provider, model, opts)
++
++				got, errPick := run("warm-session", time.Hour, 10*time.Minute)
 +				var cooldown *modelCooldownError
 +				if !errors.As(errPick, &cooldown) {
-+					t.Fatalf("pick with every auth limited = %v, %v; want model cooldown error", got, errPick)
++					t.Fatalf("pick with warm cache = %v, %v; want model cooldown error", got, errPick)
 +				}
-+				return cooldown.resetIn
-+			}
-+			if resetIn := poolWait("pool-warm-session", 30*time.Minute); resetIn <= 29*time.Minute || resetIn > 30*time.Minute {
-+				t.Fatalf("every auth limited, bound reset within cache: resetIn = %v, want about 30m", resetIn)
-+			}
-+			if resetIn := poolWait("pool-late-session", 90*time.Minute); resetIn <= 4*time.Minute || resetIn > 5*time.Minute {
-+				t.Fatalf("every auth limited, bound reset after cache: resetIn = %v, want about 5m", resetIn)
-+			}
-+		})
++				if cooldown.resetIn <= 9*time.Minute || cooldown.resetIn > 10*time.Minute {
++					t.Fatalf("resetIn = %v, want about 10m", cooldown.resetIn)
++				}
++
++				expireSessionAffinityPriorityModelCooldown(t, manager, firstID, model)
++				opts := cliproxyexecutor.Options{Metadata: map[string]any{
++					cliproxyexecutor.DerivedSessionIDMetadataKey: "warm-session",
++					cliproxyexecutor.CallerScopeMetadataKey:      callerScope,
++				}}
++				if got, errPick := testCase.pick(manager, ctx, provider, model, opts); errPick != nil || got.ID != firstID {
++					t.Fatalf("pick after recovery = %v, %v; want %q", got, errPick, firstID)
++				}
++
++				if got, errPick := run("late-reset-session", time.Hour, 90*time.Minute); errPick != nil || got.ID != secondID {
++					t.Fatalf("pick when reset outlasts cache = %v, %v; want %q", got, errPick, secondID)
++				}
++				expireSessionAffinityPriorityModelCooldown(t, manager, firstID, model)
++
++				if got, errPick := run("short-cache-session", 5*time.Minute, 10*time.Minute); errPick != nil || got.ID != secondID {
++					t.Fatalf("pick with 5m cache = %v, %v; want %q", got, errPick, secondID)
++				}
++
++				poolWait := func(session string, boundReset time.Duration) time.Duration {
++					t.Helper()
++					expireSessionAffinityPriorityModelCooldown(t, manager, firstID, model)
++					if state := manager.auths[secondID].ModelStates[model]; state != nil {
++						expireSessionAffinityPriorityModelCooldown(t, manager, secondID, model)
++					}
++					opts := cliproxyexecutor.Options{Metadata: map[string]any{
++						cliproxyexecutor.DerivedSessionIDMetadataKey: session,
++						cliproxyexecutor.CallerScopeMetadataKey:      callerScope,
++					}}
++					if got, errPick := testCase.pick(manager, ctx, provider, model, opts); errPick != nil || got.ID != firstID {
++						t.Fatalf("cold binding = %v, %v; want %q", got, errPick, firstID)
++					}
++					successOpts := cliproxyexecutor.Options{Metadata: maps.Clone(opts.Metadata)}
++					successOpts.Metadata[cliproxyexecutor.PromptCacheTTLMetadataKey] = time.Hour
++					manager.MarkResult(ctx, Result{AuthID: firstID, Provider: provider, Model: model, Success: true, Options: successOpts})
++					for authID, retryAfter := range map[string]time.Duration{secondID: 5 * time.Minute, firstID: boundReset} {
++						manager.MarkResult(ctx, Result{
++							AuthID:     authID,
++							Provider:   provider,
++							Model:      model,
++							Success:    false,
++							Error:      &Error{HTTPStatus: http.StatusTooManyRequests, Message: "quota"},
++							RetryAfter: &retryAfter,
++							Options:    opts,
++						})
++					}
++					got, errPick := testCase.pick(manager, ctx, provider, model, opts)
++					var cooldown *modelCooldownError
++					if !errors.As(errPick, &cooldown) {
++						t.Fatalf("pick with every auth limited = %v, %v; want model cooldown error", got, errPick)
++					}
++					return cooldown.resetIn
++				}
++				if resetIn := poolWait("pool-warm-session", 30*time.Minute); resetIn <= 29*time.Minute || resetIn > 30*time.Minute {
++					t.Fatalf("every auth limited, bound reset within cache: resetIn = %v, want about 30m", resetIn)
++				}
++				if resetIn := poolWait("pool-late-session", 90*time.Minute); resetIn <= 4*time.Minute || resetIn > 5*time.Minute {
++					t.Fatalf("every auth limited, bound reset after cache: resetIn = %v, want about 5m", resetIn)
++				}
++			})
++		}
 +	}
 +}
 +
@@ -603,10 +619,10 @@ index 0000000..676bf30
 +	}
 +}
 diff --git a/sdk/cliproxy/executor/types.go b/sdk/cliproxy/executor/types.go
-index ece67a7..3e39b66 100644
+index 260368f..5014a40 100644
 --- a/sdk/cliproxy/executor/types.go
 +++ b/sdk/cliproxy/executor/types.go
-@@ -96,6 +96,8 @@ const (
+@@ -105,6 +105,8 @@ const (
  	SessionAffinityProviderMetadataKey = "session_affinity_provider"
  	// SessionAffinityModelMetadataKey carries the model used during session affinity selection.
  	SessionAffinityModelMetadataKey = "session_affinity_model"

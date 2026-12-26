@@ -1,8 +1,8 @@
 diff --git a/sdk/cliproxy/auth/conductor_cooldown.go b/sdk/cliproxy/auth/conductor_cooldown.go
-index 596ca15..48f17b3 100644
+index 78cc545..1319319 100644
 --- a/sdk/cliproxy/auth/conductor_cooldown.go
 +++ b/sdk/cliproxy/auth/conductor_cooldown.go
-@@ -1849,6 +1849,7 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
+@@ -2412,6 +2412,7 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
  	terminalAntigravityGrant := false
  	releasedCredentialQuota := false
  	appliedVerification := false
@@ -10,20 +10,15 @@ index 596ca15..48f17b3 100644
  	wasTOSSkippedBefore := false
  	now := time.Now()
  	// A 401 condemns the access token, except one a -and-cooldown rule matched, an alternate/downscoped token 401, or a non-refreshable terminal 401.
-@@ -2630,10 +2631,12 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
- 		auth.UpdatedAt = now
- 
- 		if !result.SkipQuotaObservation {
-+			weeklyResetBefore, hadWeeklyReset := weeklyResetUnix(auth)
- 			auth.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
- 			if modelState != nil {
- 				modelState.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
- 			}
-+			weeklyResetChanged = recordWeeklyReset(auth, weeklyResetBefore, hadWeeklyReset)
+@@ -2482,6 +2483,7 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
+ 		releasedCredentialQuota, appliedVerification = effect.releasedCredentialQuota, effect.appliedVerification
+ 		recheckRefresh = effect.recheckRefresh
+ 		result.CredentialScope = effect.credentialScope
++		weeklyResetChanged = effect.weeklyResetChanged
+ 		if terminalAntigravityGrant {
+ 			m.notifyAuthChangeLocked(auth.ID)
  		}
- 
- 		_ = m.persistLocked(ctx, auth)
-@@ -2648,7 +2651,7 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
+@@ -2500,7 +2502,7 @@ func (m *Manager) markResult(ctx context.Context, result Result) bool {
  	if m.scheduler != nil && authSnapshot != nil {
  		credentialScopedResult := result.CredentialScope || scheduleUnauthorizedRefresh || releasedCredentialQuota || terminalAntigravityGrant
  		var targetModels []string
@@ -32,11 +27,32 @@ index 596ca15..48f17b3 100644
  			targetModels = append(targetModels, modelKey)
  			if routeKey := canonicalModelKey(result.RouteModel); routeKey != "" && !sameCanonicalModelKey(routeKey, modelKey) {
  				targetModels = append(targetModels, routeKey)
+@@ -2548,6 +2550,7 @@ type credentialResultEffect struct {
+ 	releasedCredentialQuota     bool
+ 	appliedVerification         bool
+ 	credentialScope             bool
++	weeklyResetChanged          bool
+ }
+ 
+ func preserveModelStateRecoveryWatermarks(dst, src *ModelState) {
+@@ -3660,10 +3663,12 @@ func applyCredentialResult(ctx context.Context, auth *Auth, result Result, model
+ 	auth.UpdatedAt = now
+ 
+ 	if !result.SkipQuotaObservation {
++		weeklyResetBefore, hadWeeklyReset := weeklyResetUnix(auth)
+ 		auth.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
+ 		if modelState != nil {
+ 			modelState.Quota.ObserveResponseHeadersForProvider(result.Provider, responseHeaders, now)
+ 		}
++		effect.weeklyResetChanged = recordWeeklyReset(auth, weeklyResetBefore, hadWeeklyReset)
+ 	}
+ 
+ 	if modelState != nil {
 diff --git a/sdk/cliproxy/auth/scheduler.go b/sdk/cliproxy/auth/scheduler.go
-index 1eaedbd..1d04e92 100644
+index b81a677..99d25c5 100644
 --- a/sdk/cliproxy/auth/scheduler.go
 +++ b/sdk/cliproxy/auth/scheduler.go
-@@ -1521,7 +1521,7 @@ func (m *modelScheduler) pickReadyAtPriorityLocked(preferWebsocket bool, priorit
+@@ -1568,7 +1568,7 @@ func (m *modelScheduler) pickReadyAtPriorityLocked(preferWebsocket bool, priorit
  	var picked *scheduledAuth
  	switch strategy {
  	case schedulerStrategyFillFirst:
@@ -46,7 +62,7 @@ index 1eaedbd..1d04e92 100644
  		picked = view.pickWeighted(predicate)
  	default:
 diff --git a/sdk/cliproxy/auth/selector.go b/sdk/cliproxy/auth/selector.go
-index e48bb54..4226be8 100644
+index 8732a05..0decbde 100644
 --- a/sdk/cliproxy/auth/selector.go
 +++ b/sdk/cliproxy/auth/selector.go
 @@ -91,7 +91,8 @@ func weightedSelectorStateModel(ctx context.Context, availabilityModel string) s
@@ -59,7 +75,7 @@ index e48bb54..4226be8 100644
  // This "burns" one account before moving to the next, which can help stagger
  // rolling-window subscription caps (e.g. chat message limits).
  type FillFirstSelector struct{}
-@@ -1248,7 +1249,8 @@ func (s *FillFirstSelector) Pick(ctx context.Context, provider, model string, op
+@@ -1198,7 +1199,8 @@ func (s *FillFirstSelector) Pick(ctx context.Context, provider, model string, op
  		return nil, err
  	}
  	available = preferCodexWebsocketAuths(ctx, provider, available)
