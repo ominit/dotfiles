@@ -1,4 +1,5 @@
 {
+  config,
   inputs,
   lib,
   ...
@@ -16,10 +17,10 @@
           url = "https://cache.nixos.org";
           public_key = "cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY=";
         }
-        {
+        (lib.mkIf (!config.services.harmonia.cache.enable) {
           url = "https://harmonia.42nd.net/";
           public_key = "harmonia.42nd.net:JD9qs95wYpbknQHbJRBHs/mW8kIHbWeh5tQhVu3+B3A=";
-        }
+        })
         {
           url = "https://nix-community.cachix.org";
           public_key = "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs=";
