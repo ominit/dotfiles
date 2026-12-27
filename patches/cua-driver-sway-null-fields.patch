@@ -1,6 +1,6 @@
 --- a/crates/platform-linux/src/wayland/sway_ipc.rs
 +++ b/crates/platform-linux/src/wayland/sway_ipc.rs
-@@ -19,9 +19,9 @@
+@@ -111,9 +111,9 @@ struct Rect {
  #[derive(Clone, Debug, Default, Deserialize)]
  struct Node {
      id: u64,
@@ -12,7 +12,7 @@
      app_id: String,
      pid: Option<u32>,
      #[serde(default)]
-@@ -46,6 +46,18 @@
+@@ -138,6 +138,18 @@ fn default_visible() -> bool {
      true
  }
  
@@ -28,13 +28,14 @@
 +    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 +}
 +
- #[derive(Clone, Debug, Eq, PartialEq)]
- pub struct Window {
-     pub id: u64,
-@@ -290,6 +302,44 @@
+ use super::window_tree::{self, Surface, Window};
+ 
+ fn collect(node: &Node, windows: &mut Vec<Window>) {
+@@ -359,6 +371,44 @@ mod tests {
+         assert_eq!(windows[1].title, "Dialog");
      }
  
-     #[test]
++    #[test]
 +    fn parses_null_container_name_and_null_app_id() {
 +        let tree = br#"{
 +          "id": 1,
@@ -72,7 +73,6 @@
 +        assert!(!windows[1].visible);
 +    }
 +
-+    #[test]
+     #[test]
      fn decoration_height_fills_zero_window_content_origin() {
          let tree = br#"{
-           "id": 1,

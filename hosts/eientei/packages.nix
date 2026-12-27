@@ -5,7 +5,6 @@
 }:
 with pkgs; [
   nix-output-monitor
-  anki
   fastfetch
   inputs.helium.packages.${pkgs.stdenv.hostPlatform.system}.helium
   inputs.zen-browser.packages.${pkgs.stdenv.hostPlatform.system}.beta
