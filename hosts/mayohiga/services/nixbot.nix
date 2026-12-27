@@ -34,6 +34,7 @@
 
       buildSystems = ["x86_64-linux" "aarch64-linux"];
       buildMaxSilentTime = 60 * 60;
+      packages.nix-eval-jobs = pkgs.nix-eval-jobs;
       packages.nixbot = let
         python3Packages = pkgs.python3.pkgs;
         # nixbot.nix only defines passthru.tests.pytest when handed the package itself.

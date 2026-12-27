@@ -1,39 +1,96 @@
---- a/crates/platform-linux/src/wayland/mod.rs
-+++ b/crates/platform-linux/src/wayland/mod.rs
-@@ -858,6 +858,17 @@
-         if mmap_ptr.is_null() || mmap_len == 0 {
-             anyhow::bail!("screencopy ready without a backing buffer");
-         }
-+        // Sway on some drivers (e.g. proprietary nvidia) offers only a
-+        // 24-bit shm format, so the pixel size follows the format.
-+        let bytes_per_pixel = match wl_shm::Format::try_from(format).ok() {
-+            Some(wl_shm::Format::Bgr888 | wl_shm::Format::Rgb888) => 3,
-+            _ => 4,
-+        };
-+        if stride < (w as usize) * bytes_per_pixel || stride * (h as usize) > mmap_len {
-+            anyhow::bail!(
-+                "screencopy buffer {mmap_len} bytes at stride {stride} cannot hold {w}x{h} format {format:#x}"
-+            );
+--- a/crates/platform-linux/src/wayland/shm.rs
++++ b/crates/platform-linux/src/wayland/shm.rs
+@@ -83,11 +83,12 @@ impl Buffer {
+     pub(super) fn read(self, inverted: bool) -> Result<RawFrame> {
+         let mut raw = vec![0; self.stride as usize * self.height as usize];
+         self.file.read_exact_at(&mut raw, 0)?;
++        let (format, raw, stride) = widen(self.format, raw, self.width, self.stride);
+         Ok(RawFrame {
+             width: self.width,
+             height: self.height,
+-            format: self.format,
+-            data: pack_rows(raw, self.width, self.height, self.stride, inverted)?,
++            format,
++            data: pack_rows(raw, self.width, self.height, stride, inverted)?,
+         })
+     }
+ 
+@@ -130,17 +131,39 @@ pub(super) fn supported(format: Format) -> bool {
+     )
+ }
+ 
++/// Sway on some drivers (e.g. proprietary nvidia) offers only a 24-bit shm
++/// format for outputs.
++fn bytes_per_pixel(format: Format) -> Option<u32> {
++    match format {
++        Format::Bgr888 | Format::Rgb888 => Some(3),
++        _ => supported(format).then_some(4),
++    }
++}
++
++/// Expand 24-bit rows to the 32-bit format with the same byte order.
++fn widen(format: Format, raw: Vec<u8>, width: u32, stride: u32) -> (Format, Vec<u8>, u32) {
++    let wide = match format {
++        Format::Bgr888 => Format::Xbgr8888,
++        Format::Rgb888 => Format::Xrgb8888,
++        _ => return (format, raw, stride),
++    };
++    let data = raw
++        .chunks_exact(stride as usize)
++        .flat_map(|row| row[..width as usize * 3].chunks_exact(3))
++        .flat_map(|px| [px[0], px[1], px[2], 255])
++        .collect();
++    (wide, data, width * 4)
++}
++
+ pub(super) fn packed_len(width: u32, height: u32) -> Result<usize> {
+     let stride = width.checked_mul(4).context("capture row overflow")?;
+     Ok(validated_buffer_len(Format::Argb8888, width, height, stride)? as usize)
+ }
+ 
+ fn validated_buffer_len(format: Format, width: u32, height: u32, stride: u32) -> Result<u64> {
+-    ensure!(
+-        supported(format),
+-        "unsupported wl_shm capture format {format:?}"
+-    );
+-    let row_bytes = width.checked_mul(4).context("capture row overflow")?;
++    let pixel = bytes_per_pixel(format)
++        .with_context(|| format!("unsupported wl_shm capture format {format:?}"))?;
++    let row_bytes = width.checked_mul(pixel).context("capture row overflow")?;
+     let len = u64::from(stride) * u64::from(height);
+     if width == 0
+         || height == 0
+@@ -265,6 +288,33 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn widen_expands_24_bit_rows() {
++        // 2x2 frame, stride 8 (2 bytes padding per row).
++        let raw = vec![1, 2, 3, 4, 5, 6, 99, 99, 7, 8, 9, 10, 11, 12, 99, 99];
++        assert_eq!(validated_buffer_len(Format::Bgr888, 2, 2, 8).unwrap(), 16);
++        assert!(validated_buffer_len(Format::Bgr888, 2, 2, 5).is_err());
++        for (format, rgba) in [
++            (
++                Format::Bgr888,
++                [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255],
++            ),
++            (
++                Format::Rgb888,
++                [3, 2, 1, 255, 6, 5, 4, 255, 9, 8, 7, 255, 12, 11, 10, 255],
++            ),
++        ] {
++            let (format, data, stride) = widen(format, raw.clone(), 2, 8);
++            let frame = RawFrame {
++                width: 2,
++                height: 2,
++                format,
++                data: pack_rows(data, 2, 2, stride, false).unwrap(),
++            };
++            assert_eq!(frame.into_rgba().unwrap().rgba, rgba);
 +        }
-         let raw = unsafe { std::slice::from_raw_parts(mmap_ptr as *const u8, mmap_len) };
-         let mut rgba = Vec::with_capacity((w as usize) * (h as usize) * 4);
-         for row in 0..(h as usize) {
-@@ -868,13 +879,17 @@
-             };
-             let base = src_row * stride;
-             for col in 0..(w as usize) {
--                let px = &raw[base + col * 4..base + col * 4 + 4];
-+                let offset = base + col * bytes_per_pixel;
-+                let px = &raw[offset..offset + bytes_per_pixel];
-                 let (r, g, b, a) = match wl_shm::Format::try_from(format).ok() {
-                     // Argb8888 / Xrgb8888 over wl_shm are little-endian BGRA / BGRX.
-                     Some(wl_shm::Format::Argb8888) => (px[2], px[1], px[0], px[3]),
-                     Some(wl_shm::Format::Xrgb8888) => (px[2], px[1], px[0], 255),
-                     Some(wl_shm::Format::Abgr8888) => (px[0], px[1], px[2], px[3]),
-                     Some(wl_shm::Format::Xbgr8888) => (px[0], px[1], px[2], 255),
-+                    // Bgr888 / Rgb888 are little-endian RGB / BGR.
-+                    Some(wl_shm::Format::Bgr888) => (px[0], px[1], px[2], 255),
-+                    Some(wl_shm::Format::Rgb888) => (px[2], px[1], px[0], 255),
-                     _ => (px[2], px[1], px[0], px[3]),
-                 };
-                 rgba.extend_from_slice(&[r, g, b, a]);
++    }
++
+     #[test]
+     fn invalid_buffer_sizes_and_formats_refuse_before_allocation() {
+         assert!(validated_buffer_len(Format::Argb8888, 800, 600, 16).is_err());
