@@ -160,14 +160,7 @@
     hardware.nvidia-container-toolkit.enable = true;
     services.xserver.videoDrivers = ["nvidia"];
     hardware.graphics.enable = true;
-    hardware.nvidia.package = config.boot.kernelPackages.nvidiaPackages.legacy_580.overrideAttrs (old: {
-      patches =
-        (old.patches or [])
-        ++ [
-          ../../patches/nvidia-580-linux-7.4-fbdev-helper.patch
-          ../../patches/nvidia-580-linux-7.4-atomic-create-state.patch
-        ];
-    });
+    hardware.nvidia.package = config.boot.kernelPackages.nvidiaPackages.legacy_580;
 
     services.tzupdate.enable = true;
 
