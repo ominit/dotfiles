@@ -639,11 +639,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798704637,
-        "narHash": "sha256-v3pVHRqG4nbAfJIAek08QWkSXwr38sUj5tLyQ+32LW8=",
+        "lastModified": 1798764370,
+        "narHash": "sha256-QwTHW+Kyvl08R85hvUI8MtTxxnkRiv8AeXyrcK/aXh4=",
         "owner": "ominit",
         "repo": "nix-relay",
-        "rev": "8a76f525b84bc688590a5c745395c0783214ee36",
+        "rev": "bd27789856a85df40e5d8c67d480feadde27a138",
         "type": "github"
       },
       "original": {

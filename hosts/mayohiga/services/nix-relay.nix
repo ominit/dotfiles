@@ -8,6 +8,7 @@
         enable = true;
         listen = "0.0.0.0:10004";
         cacheUrl = "http://mayohiga:10002";
+        stateDir = "/data/services/nix-relay";
       };
       worker.enable = true;
       nixr.enable = true;
